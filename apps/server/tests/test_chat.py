@@ -47,6 +47,11 @@ class FakeRun:
                 yield RuntimeEvent("tool.completed" if decision.allow else "tool.failed", {"id": tool})
             elif step[0] == "sleep":
                 await asyncio.sleep(step[1])
+            elif step[0] == "gate":
+                # 테스트가 threading.Event를 set할 때까지(또는 중지될 때까지) 실행 중 상태로 머문다.
+                # 고정 sleep과 달리 느린 러너에서도 '응답 중' 상태가 보장된다(#110).
+                while not step[1].is_set() and not self.interrupted:
+                    await asyncio.sleep(0.01)
             elif step[0] == "fail":
                 yield RuntimeEvent("error", {"message": step[1]})
                 return
