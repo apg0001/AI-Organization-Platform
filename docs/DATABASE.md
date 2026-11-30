@@ -38,7 +38,7 @@ Project *─1 Organization(선택) · ProjectRoot(독립)
 | org_revisions | organization_id, spec(JSON), summary(JSON), source | 적용 이력 |
 | users | username(유일), display_name, password_hash(scrypt), settings(JSON), last_login_at | 앱 로그인 계정 |
 | usage_samples | provider, window_id, percent, resets_at, observed_at | 사용량 이력(30일 보관) |
-| app_settings | key(기본 키), value(JSON) | 앱 설정(사용량 `usage`) |
+| app_settings | key(기본 키), value(JSON) | 앱 설정(사용량 `usage`, 시스템 기본 모델 `models` = `{"default_model": 이름 또는 null}` #106) |
 | auth_sessions | user_id, token_hash(SHA-256, 유일), expires_at, last_seen_at | 로그인 세션 |
 
 ## 값 규칙
@@ -55,6 +55,7 @@ Project *─1 Organization(선택) · ProjectRoot(독립)
 - `approvals.detail`(JSON, 도구 승인): `tool`, `target`(짧은 대상), `group`(묶음 또는 null), `reason`, `source`(hook·runtime),
   `always_rule`(추가될 규칙 또는 null), `always_reason`, `conversation_id`, `message_id`. 도구 원본 입력은 저장하지 않는다.
 - `activity_events.kind`에 `agent.rule_added`('항상 허용'으로 규칙 추가)가 있다.
+- `organizations.policy`(JSON, `schemas.OrgPolicy`)에 `default_model`(조직 기본 모델, 없으면 null)이 있다(#106). 예전 행은 null로 읽는다.
 - 위 항목은 모두 기존 JSON 열 안의 값이라 테이블·열 변경이 없다(마이그레이션 불필요).
 
 ## 마이그레이션 정책
