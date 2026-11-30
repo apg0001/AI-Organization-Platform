@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ai_org.models import ActivityEvent, Agent, Collaboration, Department, Organization, OrgRevision
-from ai_org.schemas import AgentPermissions, stored_model, stored_permissions
+from ai_org.schemas import AgentPermissions, stored_model, stored_permissions, stored_policy
 from ai_org.services.capabilities import Capability
 from ai_org.spec import OrgSpec, SpecAgent, SpecCollaboration, SpecDepartment, TemplateFile
 
@@ -68,7 +68,7 @@ def org_to_spec(db: Session, org: Organization) -> OrgSpec:
     )
     agents = list(db.scalars(select(Agent).where(Agent.organization_id == org.id).order_by(Agent.created_at)))
     collabs = list(db.scalars(select(Collaboration).where(Collaboration.organization_id == org.id)))
-    policy = org.policy or {}
+    policy = stored_policy(org.policy)
     return OrgSpec(
         name=org.name,
         description=org.description,
@@ -272,8 +272,25 @@ def sanitize_proposal(proposal: OrgSpec, current: OrgSpec) -> tuple[OrgSpec, lis
             updates["permissions"] = base_perms
             updates["permission_suggestion"] = agent.permissions
             notes.append(f"'{agent.name}'의 권한 확대 제안은 검토 대기 중입니다.")
+        # 모델은 사용량(비용)에 영향이 있어 AI가 바로 바꾸지 않는다(#106). 지금 값을 유지하고 알린다.
+        current_model = base.model if base else None
+        if agent.model != current_model:
+            updates["model"] = current_model
+            notes.append(
+                f"'{agent.name}'의 모델을 '{agent.model or '기본값'}'(으)로 바꾸자는 제안은 "
+                "적용하지 않았습니다. "
+                "필요하면 에이전트 설정에서 직접 바꾸세요."
+            )
         agents.append(agent.model_copy(update=updates))
-    return proposal.model_copy(update={"agents": agents}), notes
+    policy = proposal.policy
+    if policy.default_model != current.policy.default_model:
+        notes.append(
+            f"조직 기본 모델을 '{policy.default_model or '기본값'}'(으)로 바꾸자는 제안은 "
+            "적용하지 않았습니다. "
+            "필요하면 조직 설정에서 직접 바꾸세요."
+        )
+        policy = policy.model_copy(update={"default_model": current.policy.default_model})
+    return proposal.model_copy(update={"agents": agents, "policy": policy}), notes
 
 
 # ── 추천 상태 ──────────────────────────────────────────────────────────────

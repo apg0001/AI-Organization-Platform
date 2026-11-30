@@ -23,6 +23,8 @@ from ai_org.schemas import (
     OrganizationOut,
     OrganizationPatch,
     OrganizationSummary,
+    OrgPolicy,
+    stored_policy,
 )
 from ai_org.services import design
 
@@ -164,7 +166,9 @@ def update_organization(org_id: str, body: OrganizationPatch, db: DB) -> Organiz
     org = _load_org(db, org_id)
     data = body.model_dump(exclude_unset=True)
     if "policy" in data and body.policy is not None:
-        data["policy"] = body.policy.model_dump()
+        # 보낸 정책 필드만 바꾼다(다른 화면이 default_model을 모르고 정책을 보내도 지워지지 않게, #106).
+        merged = {**stored_policy(org.policy), **body.policy.model_dump(exclude_unset=True)}
+        data["policy"] = OrgPolicy.model_validate(merged).model_dump()
     if data.get("default_project_id") and db.get(Project, data["default_project_id"]) is None:
         raise not_found("project")
     for key, value in data.items():

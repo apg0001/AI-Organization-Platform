@@ -115,6 +115,22 @@ class OrgPolicy(BaseModel):
     max_concurrent_agents: int = Field(default=3, ge=1, le=16)
     require_plan_approval: bool = True
     default_permission_mode: PermissionMode = "default"
+    # 조직 기본 모델(#106). 에이전트 model이 없을 때 쓴다.
+    # 결정 순서는 services/model_defaults.effective_model.
+    default_model: str | None = None
+
+    @field_validator("default_model", mode="before")
+    @classmethod
+    def _check_default_model(cls, value: Any) -> str | None:
+        return clean_model(value)
+
+
+def stored_policy(raw: Any) -> dict[str, Any]:
+    """DB에 저장된 조직 정책을 읽는다(응답·명세용). 검증에 걸리는 default_model은 기본값(None)으로 본다."""
+    data = dict(raw) if isinstance(raw, dict) else {}
+    if "default_model" in data:
+        data["default_model"] = stored_model(data["default_model"])
+    return data
 
 
 # ── 조직 ───────────────────────────────────────────────────────────────────
@@ -270,6 +286,12 @@ class OrganizationOut(ORM):
     policy: OrgPolicy
     template_key: str | None
     default_project_id: str | None
+
+    @field_validator("policy", mode="before")
+    @classmethod
+    def _stored_policy(cls, value: Any) -> Any:
+        return stored_policy(value) if isinstance(value, dict) else value
+
     created_at: datetime
     updated_at: datetime
     departments: list[DepartmentOut]
