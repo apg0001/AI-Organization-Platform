@@ -50,8 +50,11 @@ export function AgentEditor({
   onAcceptSuggestion,
   permissionError,
   permissionsBusy = false,
+  modelDefaultLabel,
   footer,
 }: {
+  /** 모델 '기본값'의 이름(실제로 쓰일 값, 예 "기본값 (조직: opus)", #106). 없으면 일반 이름. */
+  modelDefaultLabel?: string;
   /** 권한을 저장하고 다시 불러오는 중(운영 화면). 참이면 권한 항목을 잠그고 '저장 중'을 글자로 보인다. 설계 화면은 주지 않는다. */
   permissionsBusy?: boolean;
   /** 서버가 허용 규칙 저장을 거부한 사유(422). 허용 리스트 아래에 보인다. */
@@ -181,10 +184,10 @@ export function AgentEditor({
             />
           )}
         </Field>
-        <Field label="Claude 모델" hint={`${MODEL_NOTE} 기본값은 모델을 지정하지 않습니다.`}>
+        <Field label="Claude 모델" hint={`${MODEL_NOTE} 기본값은 조직 기본 → 시스템 기본 → Claude Code 기본 순서로 정해집니다.`}>
           {(id) => (
             <Select id={id} value={modelToValue(agent.model)} onChange={(e) => commit({ model: modelFromValue(e.target.value) })}>
-              {modelOptions(agent.model).map((option) => (
+              {modelOptions(agent.model, modelDefaultLabel).map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>

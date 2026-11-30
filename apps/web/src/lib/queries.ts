@@ -22,8 +22,12 @@ import {
   type Workspace,
   api,
 } from "./api";
+import type { ModelSettings } from "./models";
 
 export const useWorkspace = () => useQuery({ queryKey: ["workspace"], queryFn: () => api<Workspace>("/workspace") });
+/** 시스템 기본 모델과 Claude Code 기본(#106). */
+export const useModelSettings = () =>
+  useQuery({ queryKey: ["settings", "models"], queryFn: () => api<ModelSettings>("/settings/models"), staleTime: 30_000 });
 export const useSystemInfo = () =>
   useQuery({ queryKey: ["system"], queryFn: () => api<SystemInfo>("/system/info"), staleTime: 60_000 });
 export const useOrganizations = () =>

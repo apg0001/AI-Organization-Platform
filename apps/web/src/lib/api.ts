@@ -85,6 +85,8 @@ export interface OrganizationSummary {
 }
 
 export interface Organization {
+  /** 조직 정책. default_model: 이 조직 에이전트의 기본 모델(없으면 시스템 기본을 따름, #106). */
+  policy?: { default_model?: string | null; [key: string]: unknown };
   id: string;
   name: string;
   description: string;

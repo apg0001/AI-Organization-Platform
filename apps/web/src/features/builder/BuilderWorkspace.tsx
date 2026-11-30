@@ -20,6 +20,7 @@ import { Dialog, DialogContent, DialogFooter } from "@/components/ui/overlay";
 import { ApiError, type Design, type OrgSpec, type SpecAgent, api, fieldError } from "@/lib/api";
 import { useCapabilities, useCurrentOrg, useDesign } from "@/lib/queries";
 import { cn } from "@/lib/utils";
+import { useAgentDefaultLabel } from "@/features/permissions/ModelSelect";
 
 const DEPT_COLORS = Array.from({ length: 8 }, (_, i) => `dept-${i + 1}`);
 
@@ -32,6 +33,8 @@ function newKey(prefix: string, taken: Set<string>): string {
 export function BuilderWorkspace() {
   const { designId } = useParams();
   const design = useDesign(designId);
+  // 모델 '기본값'에 실제로 쓰일 값을 보인다(#106). 새 조직 초안이면 조직 기본은 없다.
+  const modelDefaultLabel = useAgentDefaultLabel(design.data?.organization_id);
   const queryClient = useQueryClient();
   const caps = useCapabilities();
   const [selected, setSelected] = useState<string | null>(null);
@@ -199,6 +202,7 @@ export function BuilderWorkspace() {
                     onChange={(next) => update({ ...spec, agents: spec.agents.map((a) => (a.key === next.key ? next : a)) })}
                     onDelete={() => removeAgent(agent.key)}
                     onAcceptSuggestion={() => accept.mutate(agent.key)}
+                    modelDefaultLabel={modelDefaultLabel}
                     permissionError={fieldError(saveSpec.error, "allow_rules")}
                   />
                 </fieldset>
