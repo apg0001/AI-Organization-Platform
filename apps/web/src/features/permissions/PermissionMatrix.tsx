@@ -18,6 +18,7 @@ import { MODEL_NOTE } from "@/lib/models";
 import { GROUPS, GROUP_LABELS, PRESETS, type PresetId, applyPreset } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
+import { DefaultModels } from "./DefaultModels";
 import { ModelSelect } from "./ModelSelect";
 import { CellLegend, ModeSelect, PermissionCell } from "./PermissionParts";
 import { usePermissionChange } from "./usePermissionChange";
@@ -66,6 +67,7 @@ export function PermissionMatrix({
 
   return (
     <div className="flex flex-col gap-4">
+      <DefaultModels org={org} />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2" role="group" aria-label="프리셋 적용">
         <Select aria-label="적용 대상 선택" className="h-8 w-48" value={scope} onChange={(e) => pickScope(e.target.value)}>
           <option value="">직접 선택</option>

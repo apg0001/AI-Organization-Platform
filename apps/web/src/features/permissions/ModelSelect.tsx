@@ -10,8 +10,20 @@ import { toast } from "sonner";
 
 import { Select } from "@/components/ui/form";
 import { type Agent, type Organization, api } from "@/lib/api";
-import { modelLabel, modelOptions, modelPatch, modelToValue } from "@/lib/models";
+import { DEFAULT_MODEL_LABEL, agentDefaultLabel, modelLabel, modelOptions, modelPatch, modelToValue } from "@/lib/models";
+import { useModelSettings, useOrganization } from "@/lib/queries";
 import { cn } from "@/lib/utils";
+
+/**
+ * 에이전트에 모델 지정이 없을 때 실제로 쓰일 값을 담은 '기본값' 이름(#106). 예 "기본값 (조직: opus)".
+ * 조직 기본(조직 정책)·시스템 기본·Claude Code 기본(settings/models)을 읽는다. 아직 못 받았으면 일반 '기본값' 이름.
+ */
+export function useAgentDefaultLabel(organizationId: string | null | undefined): string {
+  const org = useOrganization(organizationId);
+  const settings = useModelSettings();
+  if (!settings.data) return DEFAULT_MODEL_LABEL;
+  return agentDefaultLabel(org.data?.policy?.default_model, settings.data.default_model, settings.data.claude_code_default.model);
+}
 
 export function ModelSelect({
   agent,
@@ -41,19 +53,20 @@ export function ModelSelect({
         queryClient.invalidateQueries({ queryKey: ["agent"] }),
       ]),
   });
+  const defaultLabel = useAgentDefaultLabel(agent.organization_id);
   return (
     <Select
       aria-label={`${agent.name} 모델`}
       aria-busy={save.isPending || undefined}
       title="다음 실행부터 적용됩니다"
-      className={cn("h-7 w-32 text-xs", className)}
+      className={cn("h-7 w-44 text-xs", className)}
       value={modelToValue(agent.model)}
       disabled={disabled || save.isPending}
       onChange={(e) => {
         if (e.target.value !== modelToValue(agent.model)) save.mutate(e.target.value);
       }}
     >
-      {modelOptions(agent.model).map((option) => (
+      {modelOptions(agent.model, defaultLabel).map((option) => (
         <option key={option.value} value={option.value}>
           {option.label}
         </option>

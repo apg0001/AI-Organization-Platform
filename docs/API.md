@@ -42,6 +42,8 @@
 | GET | `/system/info` | 버전, 데이터 폴더, 런타임 감지(`claude --version`) |
 | GET | `/workspace` | 대시보드 묶음: 조직 요약, 프로젝트, 실행 중 에이전트, 최근 작업, 승인 대기, 활동 20건 |
 | GET | `/capabilities` | 탐색한 Skills·MCP·Plugins(비밀 값 제외) |
+| GET | `/settings/models` | 시스템 기본 모델(#106) → `{default_model, claude_code_default:{model, source, env, settings_file}}`. `default_model`은 앱 전체(모든 조직)의 기본, `null`이면 지정 없음. `claude_code_default`는 표시용으로 서버 환경 변수 `ANTHROPIC_MODEL`(`env`)과 `~/.claude/settings.json`의 `model`(`settings_file`) 값만 읽는다(`source`: `env`·`settings_file`·`null`, 환경 변수가 우선) |
+| PUT | `/settings/models` | `{default_model}`(문자열 또는 `null`, 빈 값은 `null`) → GET과 같은 응답. 형식은 에이전트 `model`과 같고 틀리면 422. 다른 API와 같이 로그인·Host·Origin 보호 |
 | GET | `/capabilities/mcp/health` | `claude mcp list` 연결 점검 → `[{name, state, message}]`(state: connected·needs_auth·failed·pending_approval·disabled·unknown·error) |
 
 ## 사용량
@@ -69,7 +71,7 @@
 |---|---|---|
 | GET/POST | `/organizations` | 목록(요약·개수) / 생성(CEO 1명 포함) |
 | POST | `/organizations/from-template` | `{template_key, name?}` 템플릿을 검토 없이 바로 적용(테스트·빠른 시작용) |
-| GET/PATCH/DELETE | `/organizations/{id}` | 상세(부서·에이전트·협업 포함) / 수정 / 삭제 |
+| GET/PATCH/DELETE | `/organizations/{id}` | 상세(부서·에이전트·협업 포함) / 수정 / 삭제. `PATCH`의 `policy`는 **보낸 필드만** 바꾼다(#106부터 — `{"policy": {"default_model": "opus"}}`는 다른 정책 값을 그대로 둔다). 정책 `default_model`은 조직 기본 모델(형식은 에이전트 `model`과 같음, `null`이면 지정 없음) |
 | PUT | `/organizations/{id}/layout` | 조직도 위치 저장 `{positions:[{id,x,y}]}` |
 | POST, PATCH, DELETE | `/organizations/{id}/departments[/{dept_id}]` | 부서 |
 | POST, PATCH, DELETE | `/organizations/{id}/agents[/{agent_id}]` | 에이전트(삭제 시 부하는 상위로 재연결) |
@@ -82,9 +84,9 @@
 
 에이전트 생성·수정과 설계 명세의 `model`은 그 에이전트가 쓸 Claude 모델 이름이다. 원본: `schemas.clean_model`.
 
-- `null`·빈 문자열: 기본값 — 모델을 지정하지 않고 Claude Code의 기본 모델을 쓴다(빈 문자열은 `null`로 저장).
+- `null`·빈 문자열: 지정 없음(빈 문자열은 `null`로 저장). 실행할 모델은 에이전트 → 조직 `policy.default_model` → 시스템 기본(`/settings/models`) → Claude Code 기본 순서로 정한다(#106, [RUNTIME_INTEGRATION.md](RUNTIME_INTEGRATION.md)).
 - 형식만 검증한다: 앞뒤 공백을 뗀 뒤 1~100자, 영문·숫자와 `.` `_` `:` `-` `[` `]`만, `-`로 시작할 수 없다. 이름 목록으로 제한하지 않으며
-  그 모델이 실제로 있는지도 확인하지 않는다. 웹은 `opus`·`sonnet`·`haiku`만 고르게 하고 다른 저장 값은 그대로 둔다.
+  그 모델이 실제로 있는지도 확인하지 않는다. 웹은 `fable`·`opus`·`sonnet`·`haiku`만 고르게 하고 다른 저장 값은 그대로 둔다.
 - 모델만 바꾸려면 `PATCH …/agents/{agent_id}`에 `{"model": "sonnet"}`만 보낸다(새 경로 없음). **다음 실행부터 적용**되고 실행 중인 작업은 바뀌지 않는다.
 - 형식이 틀리면 422: `{"detail": [{"type": "value_error", "loc": ["body", "model"], "msg": "Value error, 모델 이름은 `-`로 시작할 수 없습니다.", …}]}`.
   다른 사유: "모델 이름은 100자를 넘을 수 없습니다.", "모델 이름에는 영문·숫자와 `.` `_` `:` `-` `[` `]`만 쓸 수 있습니다(공백·따옴표 불가)."

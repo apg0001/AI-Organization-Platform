@@ -38,10 +38,11 @@ from ai_org.models import (
 )
 from ai_org.runtime.activity import classify, target_of
 from ai_org.runtime.base import AgentRuntime, OrgTool, PermissionDecision, PermissionSource, RunRequest
-from ai_org.schemas import AgentPermissions, stored_model, stored_permissions
+from ai_org.schemas import AgentPermissions, stored_permissions
 from ai_org.services import policy, rules
 from ai_org.services.bus import EventBus
 from ai_org.services.capabilities import resolve_mcp_servers, resolve_plugin_paths
+from ai_org.services.model_defaults import effective_model, get_system_default
 from ai_org.services.prompting import ContextLines, system_append, user_prompt
 
 log = logging.getLogger(__name__)
@@ -561,7 +562,10 @@ class RunManager:
             prompt=user_prompt(prompt, ctx, attachments, broadcast=route.broadcast),
             cwd=cwd,
             system_prompt_append=system_append(org, agent, agents, depts, route.scope, route.team, delegates),
-            model=stored_model(agent.model),
+            # 결정 순서: 에이전트 → 조직 기본 → 시스템 기본 → (없으면 넘기지 않음: Claude Code 기본) #106
+            model=effective_model(
+                agent.model, (org.policy or {}).get("default_model"), get_system_default(db)
+            )[0],
             disallowed_tools=policy.disallowed_tools(perms),
             permission_mode=perms.permission_mode,
             add_dirs=tuple(sorted({Path(a.stored_path).parent for a in attachments})),

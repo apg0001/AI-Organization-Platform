@@ -536,6 +536,39 @@ test("대화 탭: 초안 유지·Alt+숫자 전환·비활성 탭 승인 배지�
   expect(consoleErrors, consoleErrors.join("\n")).toEqual([]);
 });
 
+test("권한 탭: 조직·시스템 기본 모델이 저장되고 에이전트 '기본값'에 실제 값이 보인다(#106)", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "조직", exact: true }).click();
+  await page.getByRole("tab", { name: "권한" }).click();
+  const section = page.getByRole("region", { name: "기본 모델" });
+  const orgDefault = section.getByLabel(/^조직 기본 모델/);
+  const systemDefault = section.getByLabel(/^시스템 기본 모델/);
+  // 모델을 지정하지 않은 에이전트(코드 리뷰어 — 앞 테스트는 QA 엔지니어만 sonnet으로 바꿨다).
+  const agentModel = page.getByRole("combobox", { name: "코드 리뷰어 모델" });
+  await expect(agentModel).toHaveValue("");
+
+  // 조직 기본을 Fable로 → 저장되고 에이전트의 '기본값'이 "조직: Fable"을 보인다.
+  await orgDefault.selectOption("fable");
+  await expect(page.getByText("조직 기본 모델을 Fable(으)로 저장했습니다.", { exact: false })).toBeVisible();
+  await expect(orgDefault).toHaveValue("fable");
+  await expect(agentModel.locator("option:checked")).toHaveText("기본값 (조직: Fable)");
+
+  // 시스템 기본을 haiku로 → 저장되고 새로고침 뒤에도 남는다. 조직 기본이 있으므로 에이전트는 여전히 조직 값.
+  await systemDefault.selectOption("haiku");
+  await expect(page.getByText("시스템 기본 모델을 haiku(으)로 저장했습니다.", { exact: false })).toBeVisible();
+  await page.reload();
+  await page.getByRole("tab", { name: "권한" }).click();
+  await expect(page.getByRole("region", { name: "기본 모델" }).getByLabel(/^시스템 기본 모델/)).toHaveValue("haiku");
+  await expect(page.getByRole("region", { name: "기본 모델" }).getByLabel(/^조직 기본 모델/)).toHaveValue("fable");
+
+  // 조직 기본을 '시스템 기본 따름'으로 되돌리면 에이전트의 '기본값'이 시스템 값을 보인다. 뒤 테스트를 위해 시스템 기본도 되돌린다.
+  await page.getByRole("region", { name: "기본 모델" }).getByLabel(/^조직 기본 모델/).selectOption("");
+  await expect(page.getByRole("combobox", { name: "코드 리뷰어 모델" }).locator("option:checked")).toHaveText("기본값 (시스템: haiku)");
+  await page.getByRole("region", { name: "기본 모델" }).getByLabel(/^시스템 기본 모델/).selectOption("");
+  await expect(page.getByRole("region", { name: "기본 모델" }).getByLabel(/^시스템 기본 모델/)).toHaveValue("");
+  expect(consoleErrors, consoleErrors.join("\n")).toEqual([]);
+});
+
 test("프로젝트 등록과 기능 관리·사무실 화면", async ({ page }) => {
   await login(page);
   const root = mkdtempSync(join(tmpdir(), "ai-org-e2e-code-"));

@@ -10,6 +10,7 @@ import { orgAsSpec } from "@/components/org/OrgChart";
 import { Button, IconButton } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/overlay";
 import { type Agent, type Conversation, type Organization, api, fieldError } from "@/lib/api";
+import { useAgentDefaultLabel } from "@/features/permissions/ModelSelect";
 import { usePermissionChange } from "@/features/permissions/usePermissionChange";
 import { type AgentPatchBody, changedAgentFields } from "@/lib/agentPatch";
 import { modelLabel } from "@/lib/models";
@@ -50,6 +51,7 @@ export function AgentDetailPage() {
   // 권한 변경은 표·팝오버와 같은 길로 저장한다: 넓어지는 변경(auto 전환, 허용 규칙 추가, 금지 → 허용 등)은 확인 창,
   // 화면이 열려 있는 동안 늘어난 허용 규칙('항상 허용')은 덮어쓰지 않는다.
   const permissions = usePermissionChange();
+  const modelDefaultLabel = useAgentDefaultLabel(agent.data?.organization_id);
   const chat = useMutation({
     mutationFn: () =>
       api<Conversation>("/conversations", {
@@ -130,7 +132,7 @@ export function AgentDetailPage() {
               <dt className="text-muted">런타임</dt>
               <dd>Claude Code</dd>
               <dt className="text-muted">모델</dt>
-              <dd>{modelLabel(a.model)}</dd>
+              <dd>{a.model ? modelLabel(a.model) : modelDefaultLabel}</dd>
               <dt className="text-muted">작업 폴더</dt>
               <dd className="text-xs text-muted">대화에 연결한 프로젝트. 없으면 이 에이전트 전용 작업 폴더(~/.ai-org/workspaces)</dd>
             </dl>
@@ -158,6 +160,7 @@ export function AgentDetailPage() {
             }}
             permissionError={fieldError(permissions.error, "allow_rules")}
             permissionsBusy={permissions.pending}
+            modelDefaultLabel={modelDefaultLabel}
           />
           {permissions.dialog}
         </TabsContent>
