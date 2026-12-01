@@ -70,6 +70,71 @@ def test_claude_fetch_parses_windows_and_never_leaks_token(settings: Settings) -
     assert TOKEN not in repr(reading)
 
 
+RESETS = "2026-12-07T00:00:00+00:00"
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        # ① 최상위 seven_day_*fable* 키(대소문자 무시)
+        ({"seven_day_fable": {"utilization": 37.5, "resets_at": RESETS}}, (37.5, RESETS)),
+        ({"seven_day_model_Fable_5": {"utilization": 12}}, (12.0, None)),
+        # ② limits[] 항목: percent·resets_at을 뺀 서술 어딘가에 fable
+        (
+            {"limits": [{"kind": "weekly", "model": "claude-fable-5-2", "percent": 64, "resets_at": RESETS}]},
+            (64.0, RESETS),
+        ),
+        ({"limits": [{"percent": 5, "scope": {"models": [{"name": "Fable"}]}}]}, (5.0, None)),
+        ({"limits": [{"percent": 1, "group": "opus"}, {"percent": 9, "label": "FABLE weekly"}]}, (9.0, None)),
+        # 최상위가 limits보다 먼저(같은 항목이 두 번 잡히지 않음)
+        (
+            {"seven_day_fable": {"utilization": 20}, "limits": [{"percent": 99, "model": "fable"}]},
+            (20.0, None),
+        ),
+        # Fable 없음
+        ({"five_hour": {"utilization": 1}, "seven_day": {"utilization": 2}}, None),
+        ({"limits": [{"percent": 50, "model": "opus"}]}, None),
+        # 이름이 percent·resets_at 값에만 있으면 아니다
+        ({"limits": [{"percent": 50, "resets_at": "fable"}]}, None),
+        # 숫자가 아닌 값·이상한 구조는 예외 없이 무시
+        ({"seven_day_fable": {"utilization": "37"}}, None),
+        ({"seven_day_fable": {"utilization": True}}, None),
+        ({"seven_day_fable": [1, 2]}, None),
+        ({"fable_seven_day": {"utilization": 3}}, None),
+        ({"limits": "fable"}, None),
+        ({"limits": [None, 3, "fable", {"percent": None, "model": "fable"}]}, None),
+        ({"limits": [{"percent": 7, "a": {"b": {"c": {"d": {"e": "fable"}}}}}]}, None),  # 깊이 4 초과
+        ([], None),
+        (None, None),
+    ],
+)
+def test_find_claude_fable_limit(payload: Any, expected: tuple[float, str | None] | None) -> None:
+    assert svc.find_claude_fable_limit(payload) == expected
+
+
+def test_claude_fetch_adds_fable_window_and_keeps_existing(settings: Settings) -> None:
+    write_creds(settings)
+    payload = {
+        "five_hour": {"utilization": 42.0, "resets_at": RESETS},
+        "seven_day": {"utilization": 10.5, "resets_at": RESETS},
+        "seven_day_opus": {"utilization": 3.0},
+        "limits": [{"kind": "weekly_model", "model": "fable", "percent": 61.0, "resets_at": RESETS}],
+    }
+    reading = svc.fetch_claude(settings.claude_home, None, opener=opener_for(payload, []))
+    assert [(w.id, w.label, w.percent) for w in reading.windows] == [
+        ("five_hour", "5시간", 42.0),
+        ("seven_day", "주간", 10.5),
+        ("seven_day_opus", "주간(Opus)", 3.0),
+        ("seven_day_fable", "주간(Fable)", 61.0),
+    ]
+    fable = reading.windows[-1]
+    assert fable.window_minutes == 10080 and fable.resets_at == datetime.fromisoformat(RESETS)
+    # Fable이 없으면 칸도 없다.
+    payload.pop("limits")
+    reading = svc.fetch_claude(settings.claude_home, None, opener=opener_for(payload, []))
+    assert "seven_day_fable" not in [w.id for w in reading.windows]
+
+
 def test_claude_states(settings: Settings) -> None:
     assert svc.fetch_claude(settings.claude_home, None).state == "not_logged_in"
     write_creds(settings, expires_in_s=-10)

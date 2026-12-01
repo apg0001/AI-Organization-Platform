@@ -18,7 +18,9 @@
 from __future__ import annotations
 
 import json
+import math
 import platform
+import re
 import subprocess
 import time
 import urllib.error
@@ -44,10 +46,14 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "thresholds": [75, 90, 100],
 }
 WINDOW_MINUTES = {"five_hour": 300, "seven_day": 10080}
+# Fable 주간 한도 칸 id. 응답의 실제 키는 바뀔 수 있어 고정 id를 쓴다(이력·경고가 같은 칸으로 이어지게).
+FABLE_WINDOW_ID = "seven_day_fable"
+FABLE_NAME = re.compile(r"fable", re.I)
 WINDOW_LABELS = {
     "five_hour": "5시간",
     "seven_day": "주간",
     "seven_day_opus": "주간(Opus)",
+    FABLE_WINDOW_ID: "주간(Fable)",
     "primary": "기본 한도",
     "secondary": "보조 한도",
 }
@@ -195,10 +201,70 @@ def fetch_claude(claude_home: Path, cli_version: str | None, opener: Any = None)
                     WINDOW_MINUTES.get(key, 10080),
                 )
             )
+    if (fable := find_claude_fable_limit(data)) is not None:
+        percent, resets_at = fable
+        reading.windows.append(
+            Window(FABLE_WINDOW_ID, WINDOW_LABELS[FABLE_WINDOW_ID], percent, parse_time(resets_at), 10080)
+        )
     reading.plan = str(data.get("subscription_type") or reading.plan or "") or None
     reading.state = "ok" if reading.windows else "no_data"
     reading.observed_at = now()
     return reading
+
+
+def _is_number(value: Any) -> bool:
+    # JS `typeof x === "number"`에 맞춘다: bool은 숫자가 아니고, NaN·무한대는 버린다.
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _mentions_fable(value: Any, depth: int = 0) -> bool:
+    if depth > 4:
+        return False
+    if isinstance(value, str):
+        return FABLE_NAME.search(value) is not None
+    if isinstance(value, list):
+        return any(_mentions_fable(item, depth + 1) for item in value)
+    if isinstance(value, dict):
+        return any(
+            (isinstance(key, str) and FABLE_NAME.search(key) is not None) or _mentions_fable(item, depth + 1)
+            for key, item in value.items()
+        )
+    return False
+
+
+def find_claude_fable_limit(data: Any) -> tuple[float, str | None] | None:
+    """Claude 사용량 응답에서 Fable 주간 한도를 찾는다. 없으면 None. (사용률, resets_at 문자열)
+
+    출처: AI Agent Usage Widget(https://github.com/apg0001/AI_Agent_Usage_Widget,
+    MIT, Copyright (c) 2026 apg0001) `src/main/usageProviders.ts`의 `findClaudeFableLimit`·`mentionsFable`
+    (v0.10.0, 커밋 79cf917)을 Python으로 옮겼다.
+    규칙: ① 최상위 키가 `seven_day_`로 시작하고 `fable`을 포함하며(대소문자 무시) 값에 숫자 `utilization`이
+    있으면 그것, ② 없으면 `limits[]`에서 숫자 `percent`가 있고 percent·resets_at을 뺀 나머지 키·값
+    어딘가(깊이 4까지)에 "fable"이 있는 첫 항목. 처음 찾은 하나만 쓰므로 두 경로에서 중복되지 않는다.
+    이상한 구조는 예외 없이 무시한다.
+    """
+    if not isinstance(data, dict):
+        return None
+    for key, value in data.items():
+        if (
+            isinstance(key, str)
+            and key.lower().startswith("seven_day_")
+            and FABLE_NAME.search(key) is not None
+            and isinstance(value, dict)
+            and _is_number(value.get("utilization"))
+        ):
+            resets = value.get("resets_at")
+            return float(value["utilization"]), resets if isinstance(resets, str) else None
+    limits = data.get("limits")
+    if isinstance(limits, list):
+        for item in limits:
+            if not isinstance(item, dict) or not _is_number(item.get("percent")):
+                continue
+            descriptors = {k: v for k, v in item.items() if k not in ("percent", "resets_at")}
+            if _mentions_fable(descriptors):
+                resets = item.get("resets_at")
+                return float(item["percent"]), resets if isinstance(resets, str) else None
+    return None
 
 
 # ── Codex ──────────────────────────────────────────────────────────────────
