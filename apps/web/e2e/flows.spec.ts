@@ -624,6 +624,63 @@ test("사무실: 서브 에이전트가 나타났다가 끝나면 사라진다(#
   expect(consoleErrors, errorReport()).toEqual([]);
 });
 
+test("대화 설정: 이름 바꾸기·보관과 되돌리기·삭제(#121)", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "커맨드 센터", exact: true }).click();
+  await expect(page).toHaveURL(/\/command\/[^/]+$/);
+  const before = page.url();
+  // 다른 테스트가 쓰는 대화를 건드리지 않게 새 대화를 만들어 쓴다.
+  await page.getByRole("button", { name: "새 대화" }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "대화 시작" }).click();
+  await expect(page).not.toHaveURL(before);
+  const mine = page.url();
+  const chat = page.getByRole("region", { name: "채팅" });
+  const list = page.getByRole("navigation", { name: "주 메뉴" }).getByRole("region", { name: "대화 목록" });
+  const tabs = page.getByRole("tablist", { name: "열린 대화" });
+  const name = "E2E 이름 바꾼 대화";
+
+  // 이름 바꾸기(대화 머리의 메뉴) → 머리·목록·탭에 반영된다.
+  await chat.getByRole("button", { name: /^대화 설정: / }).click();
+  await page.getByRole("menuitem", { name: "이름 바꾸기" }).click();
+  const rename = page.getByRole("dialog", { name: "대화 이름 바꾸기" });
+  await rename.getByLabel("이름").fill("   ");
+  await rename.getByRole("button", { name: "저장" }).click();
+  await expect(rename.getByRole("alert")).toHaveText("이름을 입력하세요.");
+  await rename.getByLabel("이름").fill(name);
+  await rename.getByRole("button", { name: "저장" }).click();
+  await expect(rename).toHaveCount(0);
+  await expect(chat.getByRole("heading", { name })).toBeVisible();
+  await expect(list.getByRole("link", { name: new RegExp(name) })).toBeVisible();
+  await expect(tabs.getByRole("tab", { name })).toBeVisible();
+
+  // 보관(목록에서 우클릭으로 메뉴를 연다) → 목록과 탭에서 빠지고, '보관된 대화'에서 되돌린다.
+  await list.getByRole("link", { name: new RegExp(name) }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "보관" }).click();
+  await expect(list.getByRole("link", { name: new RegExp(name) })).toHaveCount(0);
+  await expect(tabs.getByRole("tab", { name })).toHaveCount(0);
+  await expect(page).not.toHaveURL(mine);
+  await list.getByRole("button", { name: "보관된 대화" }).click();
+  const archived = list.getByRole("list", { name: "보관된 대화" });
+  await archived.getByRole("button", { name: `대화 설정: ${name}` }).click();
+  await page.getByRole("menuitem", { name: "대화 목록으로 되돌리기" }).click();
+  await expect(list.getByRole("link", { name: new RegExp(name) })).toBeVisible();
+  await expect(archived.getByText(name)).toHaveCount(0);
+
+  // 삭제 → 확인 창 뒤 목록에서 사라지고, 열려 있던 탭이 닫히며 주소가 바뀐다.
+  await list.getByRole("link", { name: new RegExp(name) }).click();
+  await expect(page).toHaveURL(mine);
+  await list.getByRole("link", { name: new RegExp(name) }).hover();
+  await list.getByRole("button", { name: `대화 설정: ${name}` }).click();
+  await page.getByRole("menuitem", { name: "삭제…" }).click();
+  const confirm = page.getByRole("dialog", { name: "대화를 삭제할까요?" });
+  await expect(confirm.getByText("메시지와 첨부 파일이 함께 삭제되며 되돌릴 수 없습니다.")).toBeVisible();
+  await confirm.getByRole("button", { name: "삭제" }).click();
+  await expect(list.getByRole("link", { name: new RegExp(name) })).toHaveCount(0);
+  await expect(tabs.getByRole("tab", { name })).toHaveCount(0);
+  await expect(page).not.toHaveURL(mine);
+  expect(consoleErrors, errorReport()).toEqual([]);
+});
+
 test("프로젝트 등록과 기능 관리·사무실 화면", async ({ page }) => {
   await login(page);
   const root = mkdtempSync(join(tmpdir(), "ai-org-e2e-code-"));
