@@ -681,6 +681,54 @@ test("대화 설정: 이름 바꾸기·보관과 되돌리기·삭제(#121)", as
   expect(consoleErrors, errorReport()).toEqual([]);
 });
 
+test("채팅 '맨 아래로' 버튼·Alt+↓와 단축키 보기(#122)", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "커맨드 센터", exact: true }).click();
+  await expect(page).toHaveURL(/\/command\/[^/]+$/);
+  const before = page.url();
+  await page.getByRole("button", { name: "새 대화" }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "대화 시작" }).click();
+  await expect(page).not.toHaveURL(before);
+
+  // 단축키 보기: 키보드 아이콘 버튼 → 목록 → Esc로 닫히고 포커스가 버튼으로.
+  const shortcutsButton = page.getByRole("button", { name: "단축키 보기" });
+  await shortcutsButton.click();
+  const shortcuts = page.getByRole("dialog", { name: "단축키" });
+  await expect(shortcuts.getByText("Alt+↓")).toBeVisible();
+  await expect(shortcuts.getByText("사이드바 접기·펴기")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(shortcuts).toHaveCount(0);
+  await expect(shortcutsButton).toBeFocused();
+
+  // 긴 대화를 만든다(가짜 런타임 응답에는 코드 블록이 있어 길다).
+  const input = page.getByLabel("메시지");
+  const answers = page.locator("[data-message-id]").getByText("가짜 런타임 응답입니다:");
+  for (let i = 1; i <= 6; i += 1) {
+    await input.fill(`긴 대화 ${i}`);
+    await input.press("Enter");
+    await expect(answers).toHaveCount(i);
+  }
+  const scroller = page.locator('section[aria-label="채팅"] > div[aria-live="polite"]');
+  const toBottom = page.getByRole("button", { name: /^맨 아래로/ });
+  const distance = () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  await expect(toBottom).toHaveCount(0); // 맨 아래면 숨김
+
+  // 위로 스크롤하면 버튼이 보이고, 누르면 맨 아래로 가며 사라진다.
+  await scroller.evaluate((el) => el.scrollTo({ top: 0 }));
+  await expect(toBottom).toBeVisible();
+  await toBottom.click();
+  await expect.poll(distance).toBeLessThan(80);
+  await expect(toBottom).toHaveCount(0);
+
+  // Alt+↓로도 같다.
+  await scroller.evaluate((el) => el.scrollTo({ top: 0 }));
+  await expect(toBottom).toBeVisible();
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect.poll(distance).toBeLessThan(80);
+  await expect(toBottom).toHaveCount(0);
+  expect(consoleErrors, errorReport()).toEqual([]);
+});
+
 test("프로젝트 등록과 기능 관리·사무실 화면", async ({ page }) => {
   await login(page);
   const root = mkdtempSync(join(tmpdir(), "ai-org-e2e-code-"));
