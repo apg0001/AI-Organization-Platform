@@ -12,6 +12,7 @@ import { deskRowsFor } from "./behavior";
 import { createDefaultOffice, ZONE_GUIDE, ZONE_LABELS } from "./grid";
 import { OfficeScene } from "./OfficeScene";
 import { toOfficeState } from "./orgOffice";
+import { placeSubagents, useActiveRuns } from "./subagents";
 
 /**
  * 아이소메트릭 사무실. Agent Office 렌더러(OfficeScene)를 그대로 쓰고, 조직의 실제 에이전트 상태를 입력한다.
@@ -56,7 +57,15 @@ export default function OfficePage() {
     [orgId],
   );
 
-  const state = useMemo(() => toOfficeState(org.data?.agents ?? [], recent), [org.data, recent]);
+  // 진행 중인 서브 에이전트(#108): 부모 옆 작은 캐릭터. 부모당 최대 4명, 넘는 수는 이름표의 "+n".
+  const runs = useActiveRuns();
+  const present = useMemo(() => new Set((org.data?.agents ?? []).filter((a) => a.enabled).map((a) => a.id)), [org.data]);
+  const subagents = useMemo(() => placeSubagents(runs, present), [runs, present]);
+  const allSubagents = useMemo(
+    () => runs.filter((r) => present.has(r.agent_id)).flatMap((r) => r.active_subagents.map((s) => ({ ...s, parent: r.agent_id }))),
+    [runs, present],
+  );
+  const state = useMemo(() => toOfficeState(org.data?.agents ?? [], recent, subagents), [org.data, recent, subagents]);
 
   useEffect(() => {
     if (!hostRef.current || !org.data) return;
@@ -131,6 +140,18 @@ export default function OfficePage() {
             </li>
           ))}
         </ol>
+        {/* 서브 에이전트 목록: 캔버스 캐릭터와 같은 사실을 글로도 알린다(화면 읽기 도구·설명 확인). */}
+        {allSubagents.length > 0 ? (
+          <ul aria-live="polite" aria-label="진행 중인 서브 에이전트" className="absolute right-3 bottom-3 flex max-w-xs flex-col gap-1 rounded-md border border-border bg-surface-1/95 px-3 py-2 text-xs">
+            {allSubagents.map((s) => (
+              <li key={s.tool_use_id} className="truncate" title={s.description || undefined}>
+                <span className="text-muted">{names.get(s.parent) ?? "에이전트"}의 </span>
+                <span className="font-medium">{s.subagent_type}</span>
+                {s.description ? <span className="text-faint"> · {s.description}</span> : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <details className="absolute bottom-3 left-3 max-w-xs rounded-md border border-border bg-surface-1/95 px-3 py-2 text-xs">
           <summary className="cursor-pointer text-muted">구역 안내</summary>
           <ul className="mt-2 flex flex-col gap-1">

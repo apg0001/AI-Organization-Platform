@@ -597,7 +597,8 @@ export class OfficeScene extends Phaser.Scene {
       })
       .setOrigin(0.5, 0);
     // 하위 에이전트는 작은 몸과 머리 위 상태로 구분한다. 이름표("하위")까지 달면 겹쳐 보인다.
-    label.setVisible(agent.role !== "subagent");
+    // 종류 이름(agent.label, 예 "Explore")이 있으면 그것만 보인다(#108).
+    label.setVisible(agent.role !== "subagent" || Boolean(agent.label));
     // 세션 이름은 이름표 바로 아래에 더 작고 흐리게. 길면 줄여 옆 캐릭터와 덜 겹치게 한다.
     const workspace = this.add
       .text(0, 17, "", {

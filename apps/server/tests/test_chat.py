@@ -45,6 +45,32 @@ class FakeRun:
                     decision = await self.on_permission(tool, tool_input, "runtime")
                 yield RuntimeEvent("tool.started", {"id": tool, "tool": tool, "input": tool_input})
                 yield RuntimeEvent("tool.completed" if decision.allow else "tool.failed", {"id": tool})
+            elif step[0] == "open":
+                # 끝나지 않은 도구 호출(서브 에이전트 등): 권한 확인 후 시작 이벤트만 낸다. id는 입력의 "id".
+                _, tool, tool_input = step
+                decision = await self.on_permission(tool, tool_input, "hook")
+                tool_id = tool_input.get("id", tool)
+                yield RuntimeEvent("tool.started", {"id": tool_id, "tool": tool, "input": tool_input})
+                if not decision.allow:
+                    yield RuntimeEvent("tool.failed", {"id": tool_id})
+            elif step[0] == "subtool":
+                # 서브 에이전트(parent)의 도구 호출
+                _, tool, tool_input, parent = step
+                await self.on_permission(tool, tool_input, "hook")
+                sub_id = f"{parent}-{tool}"
+                yield RuntimeEvent(
+                    "tool.started",
+                    {
+                        "id": sub_id,
+                        "tool": tool,
+                        "input": tool_input,
+                        "subagent": True,
+                        "parent_tool_use_id": parent,
+                    },
+                )
+                yield RuntimeEvent("tool.completed", {"id": sub_id})
+            elif step[0] == "close":
+                yield RuntimeEvent("tool.completed" if step[2] else "tool.failed", {"id": step[1]})
             elif step[0] == "sleep":
                 await asyncio.sleep(step[1])
             elif step[0] == "gate":

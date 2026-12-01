@@ -7,6 +7,7 @@
  * - 활동(구역): 실행 이벤트의 최근 활동(reading/coding/…)이 있으면 그것, 없으면 상태로 정한다.
  */
 
+import type { PlacedSubagent } from "./subagents";
 import type { Activity, AgentState, OfficeState, TurnState } from "./types";
 import type { Agent, AgentStatus } from "@/lib/api";
 
@@ -23,7 +24,15 @@ const STATUS_TURN: Record<AgentStatus, TurnState> = {
 
 const KNOWN_ACTIVITIES = new Set<Activity>(["reading", "browsing", "coding", "testing", "planning", "delegating"]);
 
-export function toOfficeState(agents: Agent[], recentActivity: Record<string, string | undefined>): OfficeState {
+/**
+ * subagents: 진행 중인 서브 에이전트(부모별 상한을 적용한 목록, subagents.ts placeSubagents).
+ * 서브 에이전트는 부모의 세션에 속한 작은 캐릭터(role "subagent")로 그리고, 이름표는 종류(넘는 수는 "+n")다.
+ */
+export function toOfficeState(
+  agents: Agent[],
+  recentActivity: Record<string, string | undefined>,
+  subagents: readonly PlacedSubagent[] = [],
+): OfficeState {
   const present = agents.filter((a) => a.enabled);
   const ordered = [...present.filter((a) => a.is_lead), ...present.filter((a) => !a.is_lead)];
   const now = new Date().toISOString();
@@ -42,7 +51,7 @@ export function toOfficeState(agents: Agent[], recentActivity: Record<string, st
       workspace_name: a.title || null,
       change_seq: 0,
     })),
-    agents: ordered.map((a): AgentState => {
+    agents: [...ordered.map((a): AgentState => {
       const turn = STATUS_TURN[a.status] ?? "IDLE";
       const recent = recentActivity[a.id] as Activity | undefined;
       const activity: Activity =
@@ -70,5 +79,25 @@ export function toOfficeState(agents: Agent[], recentActivity: Record<string, st
         change_seq: 0,
       };
     }),
+    ...subagents
+      .filter((s) => ordered.some((a) => a.id === s.parent_agent_id))
+      .map((s): AgentState => {
+        const recent = s.activity as Activity | undefined;
+        return {
+          id: `sub:${s.tool_use_id}`,
+          session_id: s.parent_agent_id,
+          parent_agent_id: s.parent_agent_id,
+          role: "subagent",
+          label: s.hidden > 0 ? `${s.subagent_type} +${s.hidden}` : s.subagent_type,
+          turn_state: "WORKING",
+          activity: recent && KNOWN_ACTIVITIES.has(recent) ? recent : "thinking",
+          confidence: "observed",
+          wait_kind: null,
+          state_version: 0,
+          started_at: s.started_at,
+          ended_at: null,
+          change_seq: 0,
+        };
+      })],
   };
 }

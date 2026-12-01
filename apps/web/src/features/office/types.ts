@@ -63,6 +63,8 @@ export interface AgentState {
   parent_agent_id: string | null;
   /** lead: 조직 CEO(왕관), member: 일반 구성원, subagent: Claude Code 하위 에이전트(작은 몸). */
   role: "lead" | "member" | "subagent";
+  /** 이름표에 쓸 글자(서브 에이전트 종류 등, #108). 없으면 렌더러 기본 이름표. */
+  label?: string;
   turn_state: TurnState;
   activity: Activity;
   /** 현재 활동을 만든 이벤트가 관측인지 추정인지. 추정은 화면에서 구분해 그린다. */
