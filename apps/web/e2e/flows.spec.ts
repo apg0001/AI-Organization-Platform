@@ -9,6 +9,9 @@ test.describe.configure({ mode: "serial" });
 
 const USER = { username: "owner", password: "e2e-password-1" };
 const consoleErrors: string[] = [];
+/** 실패한 HTTP 응답(400 이상, 401 제외). 콘솔의 "Failed to load resource"에는 주소가 없어서 함께 기록해 실패 메시지에 보인다. */
+const failedResponses: string[] = [];
+const errorReport = () => [...consoleErrors, ...(failedResponses.length ? ["— 실패한 응답 —", ...failedResponses] : [])].join("\n");
 
 async function login(page: Page) {
   await page.goto("/");
@@ -54,7 +57,16 @@ async function setCell(page: Page, agent: string, column: string, target: "allow
   await expect(cell).toHaveAttribute("data-state", target);
 }
 
-test.beforeEach(({ page }) => {
+// 실패한 응답은 테스트가 통과해도 끝에 한 번 출력한다(간헐 오류의 주소를 남기기 위해).
+test.afterAll(() => {
+  if (failedResponses.length) console.log(`실패한 응답 ${failedResponses.length}건\n${failedResponses.join("\n")}`);
+});
+
+test.beforeEach(({ page }, testInfo) => {
+  page.on("response", (response) => {
+    const status = response.status();
+    if (status >= 400 && status !== 401) failedResponses.push(`[${testInfo.title}] ${status} ${response.request().method()} ${response.url()}`);
+  });
   page.on("console", (msg) => {
     // 401(로그인 전·틀린 비밀번호)은 의도된 응답이라 브라우저가 남기는 리소스 오류 로그에서 제외한다.
     if (msg.type() === "error" && !/WebGL|GPU stall|favicon|status of 401/i.test(msg.text())) consoleErrors.push(msg.text());
@@ -283,7 +295,7 @@ test("권한 표: 셸 금지가 저장되고 조직도 배지에 반영", async 
   await qa.click({ button: "right" });
   await expect(page.getByRole("menuitem", { name: "표준(편집·셸 승인)" })).toBeVisible();
   await page.keyboard.press("Escape");
-  expect(consoleErrors, consoleErrors.join("\n")).toEqual([]);
+  expect(consoleErrors, errorReport()).toEqual([]);
 });
 
 test("권한 프리셋 '안전' 적용 후 에이전트 편집 창 값 일치", async ({ page }) => {
@@ -315,7 +327,7 @@ test("권한 프리셋 '안전' 적용 후 에이전트 편집 창 값 일치", 
   }
   await expect(page.getByLabel("Claude Code 권한 모드")).toHaveValue("default");
   await expect(page.getByLabel("Claude Code 권한 모드").getByRole("option", { name: /^auto — 안전한 작업은 Claude가 판단/ })).toBeAttached();
-  expect(consoleErrors, consoleErrors.join("\n")).toEqual([]);
+  expect(consoleErrors, errorReport()).toEqual([]);
 });
 
 test("승인 배너 '항상 허용' 뒤 같은 요청은 배너 없이 진행", async ({ page }) => {
@@ -360,7 +372,7 @@ test("승인 배너 '항상 허용' 뒤 같은 요청은 배너 없이 진행", 
   await page.getByRole("tab", { name: "권한" }).click();
   await page.getByRole("link", { name: "프로젝트 매니저 허용 규칙 1개, 전체 편집" }).click();
   await expect(page.getByRole("list", { name: "허용 규칙" }).getByText("Bash(npm test:*)")).toBeVisible();
-  expect(consoleErrors, consoleErrors.join("\n")).toEqual([]);
+  expect(consoleErrors, errorReport()).toEqual([]);
 });
 
 test("커맨드 센터에서 권한 표 열기: 칸 저장·Esc로 닫으면 포커스 복귀(#87)", async ({ page }) => {
@@ -393,7 +405,7 @@ test("커맨드 센터에서 권한 표 열기: 칸 저장·Esc로 닫으면 포
   await page.getByRole("link", { name: "조직", exact: true }).click();
   await page.getByRole("tab", { name: "권한" }).click();
   await expect(cellOf(page, "코드 리뷰어", "셸")).toHaveAttribute("data-state", target);
-  expect(consoleErrors, consoleErrors.join("\n")).toEqual([]);
+  expect(consoleErrors, errorReport()).toEqual([]);
 });
 
 test("권한 표에서 모델을 sonnet으로 바꾸면 저장되고 편집 창에 같은 값(#87)", async ({ page }) => {
@@ -416,7 +428,7 @@ test("권한 표에서 모델을 sonnet으로 바꾸면 저장되고 편집 창�
   await expect(page.getByRole("combobox", { name: "QA 엔지니어 모델" })).toHaveValue("sonnet");
   await page.getByRole("link", { name: /^QA 엔지니어 허용 규칙 \d+개, 전체 편집$/ }).click();
   await expect(page.getByLabel("Claude 모델", { exact: true })).toHaveValue("sonnet");
-  expect(consoleErrors, consoleErrors.join("\n")).toEqual([]);
+  expect(consoleErrors, errorReport()).toEqual([]);
 });
 
 test("대기 중인 메시지 수정: 고친 내용이 전달된다 · 사이드바 상단 접기 버튼(#95)", async ({ page }) => {
@@ -471,7 +483,7 @@ test("대기 중인 메시지 수정: 고친 내용이 전달된다 · 사이드
   await expect(waiting).toHaveCount(0);
   await expect(chatLog.getByText("가짜 런타임 응답입니다:").last()).toContainText("수정 후 대기 메시지");
   await expect(chatLog.getByText("가짜 런타임 응답입니다:").last()).not.toContainText("수정 전");
-  expect(consoleErrors, consoleErrors.join("\n")).toEqual([]);
+  expect(consoleErrors, errorReport()).toEqual([]);
 });
 
 test("대화 탭: 초안 유지·Alt+숫자 전환·비활성 탭 승인 배지·닫으면 이웃 탭(#96)", async ({ page }) => {
@@ -533,7 +545,7 @@ test("대화 탭: 초안 유지·Alt+숫자 전환·비활성 탭 승인 배지�
   // 새로고침해도 열린 탭 목록이 남는다(localStorage).
   await page.reload();
   await expect(page.getByRole("tablist", { name: "열린 대화" }).getByRole("tab")).toHaveCount(1);
-  expect(consoleErrors, consoleErrors.join("\n")).toEqual([]);
+  expect(consoleErrors, errorReport()).toEqual([]);
 });
 
 test("권한 탭: 조직·시스템 기본 모델이 저장되고 에이전트 '기본값'에 실제 값이 보인다(#106)", async ({ page }) => {
@@ -566,7 +578,50 @@ test("권한 탭: 조직·시스템 기본 모델이 저장되고 에이전트 '
   await expect(page.getByRole("combobox", { name: "코드 리뷰어 모델" }).locator("option:checked")).toHaveText("기본값 (시스템: haiku)");
   await page.getByRole("region", { name: "기본 모델" }).getByLabel(/^시스템 기본 모델/).selectOption("");
   await expect(page.getByRole("region", { name: "기본 모델" }).getByLabel(/^시스템 기본 모델/)).toHaveValue("");
-  expect(consoleErrors, consoleErrors.join("\n")).toEqual([]);
+  expect(consoleErrors, errorReport()).toEqual([]);
+});
+
+test("사무실: 서브 에이전트가 나타났다가 끝나면 사라진다(#108)", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "사무실", exact: true }).click();
+  await expect(page.locator("canvas")).toBeVisible();
+  // 캔버스 캐릭터는 DOM으로 볼 수 없으므로, 같은 사실을 담은 글 목록('진행 중인 서브 에이전트')을 확인한다.
+  // 가짜 런타임의 서브 에이전트는 0.3초만 살아 있어서, 목록에 나타난 글을 모두 기록해 두고 나중에 확인한다.
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __subagentsSeen: string[] }).__subagentsSeen = seen;
+    new MutationObserver(() => {
+      document.querySelectorAll('[aria-label="진행 중인 서브 에이전트"] li').forEach((li) => seen.push(li.textContent ?? ""));
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  // CEO(위임 권한 있음)에게 보낸다. 위임 승인이 필요한 설정이면 API로 허용한다.
+  await page.evaluate(async () => {
+    const orgs = (await (await fetch("/api/v1/organizations")).json()) as { id: string }[];
+    const conv = (await (
+      await fetch("/api/v1/conversations", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ organization_id: orgs[0]!.id, target_kind: "org" }),
+      })
+    ).json()) as { id: string };
+    await fetch(`/api/v1/conversations/${conv.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "[서브:Explore:코드 둘러보기]", mention_agent_ids: [], mention_all: false, attachment_ids: [] }),
+    });
+    for (let i = 0; i < 20; i += 1) {
+      const pending = (await (await fetch(`/api/v1/approvals?organization_id=${orgs[0]!.id}`)).json()) as { id: string }[];
+      for (const a of pending) await fetch(`/api/v1/approvals/${a.id}/decision`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ allow: true }) });
+      if (pending.length) break;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  });
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __subagentsSeen: string[] }).__subagentsSeen.join("\n")), { timeout: 15_000 })
+    .toContain("Explore · 코드 둘러보기");
+  // 끝나면 목록(과 캐릭터)이 사라진다.
+  await expect(page.getByRole("list", { name: "진행 중인 서브 에이전트" })).toHaveCount(0);
+  expect(consoleErrors, errorReport()).toEqual([]);
 });
 
 test("프로젝트 등록과 기능 관리·사무실 화면", async ({ page }) => {
@@ -643,7 +698,7 @@ test("로그아웃 후 다시 로그인", async ({ page }) => {
   await page.getByRole("button", { name: "로그인" }).click();
   await expect(page.getByRole("alert")).toContainText("올바르지 않습니다");
   await login(page);
-  expect(consoleErrors, consoleErrors.join("\n")).toEqual([]);
+  expect(consoleErrors, errorReport()).toEqual([]);
 });
 
 test("테마 바꾸기와 시작 가이드", async ({ page }) => {
@@ -681,5 +736,5 @@ test("테마 바꾸기와 시작 가이드", async ({ page }) => {
   await page.getByRole("button", { name: "화면 설정" }).click();
   await page.getByRole("menuitem", { name: "시작 가이드 보기" }).click();
   await expect(page.getByRole("region", { name: "시작 가이드" })).toBeVisible();
-  expect(consoleErrors, consoleErrors.join("\n")).toEqual([]);
+  expect(consoleErrors, errorReport()).toEqual([]);
 });

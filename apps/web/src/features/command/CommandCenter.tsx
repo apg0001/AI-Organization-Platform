@@ -70,6 +70,8 @@ import { TaskStatus } from "@/features/dashboard/DashboardPage";
 import { Composer, type SendPayload, sentHistory } from "./Composer";
 import { LiveDock, type Unseen } from "./LiveDock";
 import { dockItems, showDock } from "./dockState";
+import { subagentSummary, useActiveRuns } from "@/features/office/subagents";
+
 import { alwaysButtonState } from "./approvalActions";
 import { ChatTabs } from "./ChatTabs";
 import { draftKey, pruneDrafts, recallScroll, rememberScroll } from "./drafts";
@@ -1264,6 +1266,8 @@ function ExecutionPanel({
   const tasks = useTasks(orgId);
   const decide = useDecide();
   const permissions = usePermissionChange();
+  // 진행 중인 서브 에이전트(#108)를 '실행 중' 각 줄에 한 줄로 요약한다.
+  const runs = useActiveRuns();
   const agentOf = (id: string) => agents.find((a) => a.id === id);
   const [events, setEvents] = useState<{ key: string; agentId: string; entry: ActivityEntry }[]>([]);
   const [sections, setSections] = useState({ approvals: true, agents: true, events: true, tasks: true });
@@ -1342,6 +1346,9 @@ function ExecutionPanel({
                   <span className="block truncate text-2xs text-faint" title={latest.entry.target}>
                     {latest.entry.tool} {latest.entry.target}
                   </span>
+                ) : null}
+                {subagentSummary(runs, a.id) ? (
+                  <span className="block truncate text-2xs text-muted">{subagentSummary(runs, a.id)}</span>
                 ) : null}
               </div>
             </div>
