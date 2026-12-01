@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-01
+
+데스크톱 설치 파일은 여전히 서명하지 않았다.
+
 ### 추가
 - 서브 에이전트 표시: Claude Code 서브 에이전트(Agent·Task 도구)의 시작·끝을 실시간 이벤트(`subagent.started`·`subagent.finished`)와 `/runs`의 `active_subagents`로 알리고, 사무실에 부모 옆 작은 캐릭터(부모당 4명, "+n")와 글 목록, 실행 패널에 "서브 에이전트 n개"로 보인다. 서브 에이전트의 글은 저장하지 않는다 (#108).
 - 사용량: Claude '주간(Fable)' 칸(`seven_day_fable`, 7일). 사용량 응답에 Fable 항목이 있을 때만 보이고 임계치 알림도 적용된다. 탐색 규칙은 AI Agent Usage Widget v0.10.0(MIT)에서 옮겼다. 실제 응답에 Fable 항목이 오는지는 미검증 (#107).
@@ -138,7 +142,8 @@
 - 보안: 셸 명령 안의 작업 폴더 밖 경로를 감지해 사용자 승인을 요구(승인 요청에 사유 표시).
 - 라이선스: Apache License 2.0 적용(LICENSE, NOTICE).
 
-[Unreleased]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.6.0...develop
+[Unreleased]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.7.0...develop
+[0.7.0]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.3.0...v0.4.0
