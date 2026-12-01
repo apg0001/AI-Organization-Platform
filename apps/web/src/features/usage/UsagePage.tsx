@@ -12,6 +12,7 @@ import { useUsage } from "@/lib/queries";
 import { cn, timeAgo } from "@/lib/utils";
 
 import { UsageChart } from "./UsageChart";
+import { pickWindow } from "./windows";
 
 const STATE_TEXT: Record<UsageProvider["state"], string> = {
   ok: "",
@@ -137,9 +138,10 @@ function ThresholdEditor({ thresholds, onSave }: { thresholds: number[]; onSave:
 }
 
 function ProviderSection({ provider: p }: { provider: UsageProvider }) {
+  // 칸(windows)은 고정 id를 가정하지 않고 서버가 준 순서·라벨 그대로 그린다(#107).
   const [windowId, setWindowId] = useState<string | null>(null);
   const [hours, setHours] = useState("24");
-  const selected = p.windows.find((w) => w.id === windowId) ?? p.windows[0];
+  const selected = pickWindow(p.windows, windowId);
   const history = useQuery({
     queryKey: ["usage-history", p.id, selected?.id, hours],
     queryFn: () => api<{ at: string; percent: number }[]>(`/usage/history?provider=${p.id}&window=${selected!.id}&hours=${hours}`),
@@ -196,7 +198,8 @@ function ProviderSection({ provider: p }: { provider: UsageProvider }) {
               <div className="flex flex-wrap items-center gap-3">
                 {p.windows.length > 1 ? (
                   <Tabs value={selected.id} onValueChange={setWindowId}>
-                    <TabsList>
+                    {/* 칸 수는 서버 응답에 따라 늘어난다(예: 주간(Fable), #107). 좁은 화면에서는 줄을 바꾼다. */}
+                    <TabsList className="flex-wrap">
                       {p.windows.map((w) => (
                         <TabsTrigger key={w.id} value={w.id}>
                           {w.label}
