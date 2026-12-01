@@ -8,6 +8,8 @@
 import { Circle, Hand, Keyboard, Loader2, X } from "lucide-react";
 import { useRef } from "react";
 
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/overlay";
+import { SHORTCUT_GROUPS } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 
 import { TAB_SHORTCUTS_HINT } from "./tabsState";
@@ -119,13 +121,40 @@ export function ChatTabs({
           );
         })}
       </div>
-      {/* 단축키 안내(마우스는 title, 화면 읽기 도구는 탭 목록 설명으로 읽는다). */}
-      <span className="mb-1.5 ml-1 flex shrink-0 items-center text-faint" title={TAB_SHORTCUTS_HINT}>
-        <Keyboard className="size-3.5" aria-hidden />
-        <span id="chat-tabs-hint" className="sr-only">
-          {TAB_SHORTCUTS_HINT}
-        </span>
+      <span id="chat-tabs-hint" className="sr-only">
+        {TAB_SHORTCUTS_HINT}
       </span>
+      {/* 단축키 보기(#122): 누르면 앱 단축키 목록. Esc·바깥 클릭으로 닫히고 포커스는 이 버튼으로 돌아온다. */}
+      <Popover>
+        <PopoverTrigger
+          aria-label="단축키 보기"
+          title="단축키 보기"
+          className="mb-1 ml-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-sm text-faint transition-colors duration-[120ms] hover:bg-surface-3 hover:text-fg data-[state=open]:bg-surface-3 data-[state=open]:text-fg"
+        >
+          <Keyboard className="size-3.5" aria-hidden />
+        </PopoverTrigger>
+        <PopoverContent align="end" aria-label="단축키" className="max-h-[70vh] w-96 overflow-y-auto">
+          <h3 className="text-sm font-semibold">단축키</h3>
+          {SHORTCUT_GROUPS.map((group) => (
+            <section key={group.title} className="mt-3">
+              <h4 className="text-xs font-medium text-muted">{group.title}</h4>
+              <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+                {group.items.map((item) => (
+                  <div key={`${item.keys}-${item.action}`} className="contents">
+                    <dt>
+                      <kbd className="rounded-sm border border-border-strong bg-surface-3 px-1.5 py-0.5 font-mono text-2xs whitespace-nowrap text-fg">
+                        {item.keys}
+                      </kbd>
+                    </dt>
+                    <dd className="text-muted">{item.action}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))}
+          <p className="mt-3 text-2xs text-faint">macOS의 Alt는 Option 키입니다. 한글 입력 조합 중에는 Alt 단축키가 동작하지 않습니다.</p>
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }

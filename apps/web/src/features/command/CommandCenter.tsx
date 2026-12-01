@@ -5,6 +5,7 @@
 
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowDown,
   Building2,
   Check,
   CheckCheck,
@@ -73,6 +74,8 @@ import { dockItems, showDock } from "./dockState";
 import { subagentSummary, useActiveRuns } from "@/features/office/subagents";
 
 import { alwaysButtonState } from "./approvalActions";
+import { SCROLL_BOTTOM_KEYS, isAtBottom, isScrollBottomKey } from "@/lib/shortcuts";
+
 import { ChatTabs } from "./ChatTabs";
 import { ConversationMenu, useConversationActions } from "./ConversationMenu";
 import { draftKey, pruneDrafts, recallScroll, rememberScroll } from "./drafts";
@@ -661,6 +664,30 @@ function ChatPane({
 
   useEffect(() => setUnseen([]), [conversationId]);
 
+  // '맨 아래로'(#122): 맨 아래에서 벗어나면 보이고, 누르면(또는 Alt+↓) 맨 아래로 가서 다시 새 메시지를 따라간다.
+  const [atBottom, setAtBottom] = useState(true);
+  const scrollToBottom = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stick.current = true;
+    setAtBottom(true);
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollTo({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });
+  };
+  const scrollKey = useRef(scrollToBottom);
+  scrollKey.current = scrollToBottom;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isScrollBottomKey(e)) return;
+      e.preventDefault();
+      scrollKey.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  // 화면 아래쪽(맨 아래로 가면 보일 곳)에서 끝난 새 응답 수. 위쪽 응답은 '새 응답' 알림에서만 보인다.
+  const unseenBelow = unseen.filter((u) => !u.above).length;
+
   const jumpTo = (messageId: string) => {
     const el = scrollRef.current?.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
     if (!el) return;
@@ -818,7 +845,8 @@ function ChatPane({
         ref={scrollRef}
         onScroll={(e) => {
           const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          stick.current = isAtBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
+          if (stick.current !== atBottom) setAtBottom(stick.current);
           rememberScroll(conversationId, { top: el.scrollTop, stick: stick.current });
         }}
         className="min-h-0 flex-1 overflow-y-auto"
@@ -860,7 +888,24 @@ function ChatPane({
       </div>
       <PendingApprovalBanner conversationId={c.id} agents={agents} />
       <NoProjectNotice conversationId={c.id} organizationId={c.organization_id} projectId={c.project_id} onLinked={refresh} />
-      <div className="mx-auto w-full max-w-3xl">
+      <div className="relative mx-auto w-full max-w-3xl">
+        {!atBottom ? (
+          <button
+            type="button"
+            aria-label={unseenBelow ? `맨 아래로 (새 응답 ${unseenBelow}개)` : "맨 아래로"}
+            title={`맨 아래로 (${SCROLL_BOTTOM_KEYS})`}
+            onClick={scrollToBottom}
+            className="overlay-in absolute right-4 bottom-full z-10 mb-2 flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-border-strong bg-surface-2 px-3 text-xs text-fg shadow-overlay transition-colors duration-[120ms] hover:bg-surface-3"
+          >
+            <ArrowDown className="size-3.5" aria-hidden />
+            맨 아래로
+            {unseenBelow ? (
+              <span className="rounded-full bg-primary px-1.5 text-2xs font-semibold text-white tabular" aria-hidden>
+                {unseenBelow}
+              </span>
+            ) : null}
+          </button>
+        ) : null}
         <LiveDock
           items={live}
           visible={visible}
