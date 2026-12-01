@@ -162,7 +162,7 @@
 | GET | `/approvals` | `?organization_id=&status=pending` → `[{id, organization_id, agent_id, kind, summary, detail, status, created_at}]` |
 | POST | `/approvals/{id}/decision` | `{allow, always?}` → `{status, always?}`(아래) |
 | GET | `/tasks` | `?organization_id=` |
-| GET | `/runs` | 현재 실행 중인 메시지 |
+| GET | `/runs` | 현재 실행 중인 메시지 → `[{message_id, conversation_id, agent_id, active_subagents:[{tool_use_id, subagent_type, description, started_at}]}]`. `active_subagents`는 진행 중인 Claude Code 서브 에이전트(#108, 서버 메모리 — 재시작하면 비어 있음) |
 
 ### 승인 결정과 '항상 허용'
 
@@ -213,7 +213,9 @@
 | `message.created` | conversation_id, message | 새 메시지(사용자·assistant pending·command) |
 | `message.status` | conversation_id, message_id, status | `streaming` 시작, 대기 메시지 수정(#95, 본문 없음) |
 | `message.delta` | conversation_id, message_id, text | 스트리밍 텍스트 조각 |
-| `run.activity` | conversation_id, message_id, agent_id, entry | 도구 사용(id, tool, activity, target, status) |
+| `run.activity` | conversation_id, message_id, agent_id, entry | 도구 사용(id, tool, activity, target, status, subagent, parent_tool_use_id — 서브 에이전트 안의 도구면 그 서브 에이전트의 tool_use_id, 아니면 null) |
+| `subagent.started` | run_id(=message_id), agent_id, conversation_id, tool_use_id, subagent_type(없으면 `general-purpose`, 60자), description(120자), status=`running` | Claude Code 서브 에이전트 시작(#108) |
+| `subagent.finished` | 위와 같음, status: `done`·`failed`·`cancelled` | 서브 에이전트 끝. 부모 실행이 끝날 때 남은 서브 에이전트에도 보낸다(실행 성공이면 done, 아니면 cancelled) |
 | `run.denied` | conversation_id, message_id, agent_id, tool, reason | 정책 거부 |
 | `message.completed` | conversation_id, message | 확정된 메시지 |
 | `agent.status` | organization_id, agent_id, status, detail | 상태 변경(detail: 활동 분류 또는 도구) |
