@@ -52,7 +52,7 @@
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
-| GET | `/usage` | `{settings, providers:[{id, name, state, plan, observed_at, message, windows:[{id, label, percent, resets_at, window_minutes, elapsed_percent, burn_rate_per_hour, projected_at_reset, exhaust_at, confidence, samples}]}]}`. state: ok·disabled·pending·not_logged_in·token_expired·rate_limited·error·no_data |
+| GET | `/usage` | `{settings, providers:[{id, name, state, plan, observed_at, message, windows:[{id, label, percent, resets_at, window_minutes, elapsed_percent, burn_rate_per_hour, projected_at_reset, exhaust_at, confidence, samples}]}]}`. state: ok·disabled·pending·not_logged_in·token_expired·rate_limited·error·no_data. Claude 칸 id: `five_hour`·`seven_day`·`seven_day_opus`·`seven_day_fable`(응답에 Fable 항목이 있을 때만, #107) |
 | POST | `/usage/refresh` | 즉시 다시 조회(Claude는 최소 60초 간격 유지) |
 | PUT | `/usage/settings` | `{claude_enabled?, codex_enabled?, thresholds?(1~100, 최대 5개)}` |
 | GET | `/usage/history?provider=&window=&hours=` | `[{at, percent}]` |

@@ -14,6 +14,11 @@
 - Claude 사용량 API는 **비공개 API**다. 형식이 바뀌면 조회가 멈출 수 있고, 화면에 오류 상태로 표시한다.
 - 토큰은 DB·로그·API 응답에 남기지 않고 **갱신(refresh)하지 않는다**(갱신하면 CLI 쪽 로그인이 깨질 수 있다). 만료되면
   `claude`를 한 번 실행해 다시 로그인하라고 안내한다. 429면 Retry-After를 지킨다.
+- Claude 기간 칸: `five_hour`(5시간), `seven_day`(주간), `seven_day_opus`(주간(Opus)), `seven_day_fable`(주간(Fable), 7일, #107).
+  Fable 칸은 사용량 응답에 Fable 항목이 있을 때만 보인다: ① 최상위 키가 `seven_day_`로 시작하고 `fable`을 포함하며(대소문자 무시) 숫자 `utilization`이 있는 것,
+  ② 없으면 `limits[]`에서 숫자 `percent`가 있고 다른 키·값(깊이 4까지)에 "fable"이 언급된 첫 항목. 하나만 쓰므로 두 경로에서 중복되지 않는다.
+  탐색 규칙은 같은 소유자의 AI Agent Usage Widget v0.10.0(`findClaudeFableLimit`, MIT — [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md))을 옮긴 것이다.
+  다른 칸과 같이 이력·예측·임계치 알림이 적용된다. **실제 응답에 Fable 항목이 오는지는 미검증**이다.
 - Codex 값은 CLI를 쓸 때만 갱신된다. 마지막 기록의 한도 기간이 지났으면 그 날짜와 함께 "값 없음"으로 보인다.
 
 ## 화면에 보이는 것

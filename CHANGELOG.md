@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### 추가
+- 사용량: Claude '주간(Fable)' 칸(`seven_day_fable`, 7일). 사용량 응답에 Fable 항목이 있을 때만 보이고 임계치 알림도 적용된다. 탐색 규칙은 AI Agent Usage Widget v0.10.0(MIT)에서 옮겼다. 실제 응답에 Fable 항목이 오는지는 미검증 (#107).
 - 기본 모델: 조직 기본 모델(조직 정책 `default_model`)과 시스템 기본 모델(`GET/PUT /api/v1/settings/models`, 모든 조직). 실행 모델은 에이전트 → 조직 → 시스템 → Claude Code 기본 순서로 정하고 다음 실행부터 적용한다 (#106).
 - 화면: 권한 표 위에 조직·시스템 기본 모델 선택, 에이전트 모델의 '기본값'에 실제로 쓰일 값 표시(예: `기본값 (조직: Fable)`), 모델 선택지에 `fable` 추가 (#106).
 
