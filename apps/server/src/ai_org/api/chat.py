@@ -496,7 +496,13 @@ def list_tasks(db: DB, organization_id: str) -> list[Task]:
 @router.get("/runs")
 def active_runs(request: Request) -> list[dict[str, Any]]:
     return [
-        {"message_id": r.message_id, "conversation_id": r.conversation_id, "agent_id": r.agent_id}
+        {
+            "message_id": r.message_id,
+            "conversation_id": r.conversation_id,
+            "agent_id": r.agent_id,
+            # 진행 중인 Claude Code 서브 에이전트(#108). 새로고침·재접속 뒤 사무실이 다시 그릴 수 있게.
+            "active_subagents": list(r.subagents.values()),
+        }
         for r in runs_of(request).runs.values()
     ]
 

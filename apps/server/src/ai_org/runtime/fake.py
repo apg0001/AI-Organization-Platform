@@ -4,6 +4,9 @@
 - 기본: 마크다운(코드 블록 포함) 응답을 조금씩 스트리밍한다.
 - `[승인]`: 작업 폴더에 파일을 쓰는 Write 도구를 요청한다(기본 권한에서 사용자 승인 필요).
 - `[위임:이름]`: 위임 도구(delegate_task)로 그 구성원에게 일을 넘기고 보고를 받아 취합한다.
+- `[서브:종류:설명]`: Claude Code 서브 에이전트(Agent 도구)를 흉내 낸다. Agent 도구 시작(권한 확인 포함) →
+  0.3초 뒤 서브 에이전트의 Read 도구(subagent·parent_tool_use_id 포함) → Agent 도구 끝.
+  종류에는 `:`·`]`, 설명에는 `]`를 쓸 수 없다. `[승인]`이 있으면 그쪽이 먼저다.
 - `[셸:명령]`: 그 셸 명령(Bash)을 요청한다. 실제 런타임의 PreToolUse 훅처럼 출처 "hook"으로 정책에 묻는다.
 - `[되묻기:명령]`: 같은 요청을 한 뒤, 실제 Claude Code가 스스로 확인을 요청하는 경우를 흉내 낸다.
   auto 모드에서 정책이 '단순 통과'시킨 호출이면 출처 "runtime"으로 한 번 더 묻는다(→ 승인 배너).
@@ -26,6 +29,7 @@ from ai_org.runtime.base import PermissionCallback, RunRequest, RuntimeEvent
 from ai_org.schemas import RuntimeInfo
 
 DELEGATE = re.compile(r"\[위임:([^\]]+)\]")
+SUBAGENT = re.compile(r"\[서브:([^:\]]+):([^\]]*)\]")
 SHELL = re.compile(r"\[(셸|되묻기):([^\]]+)\]")
 SPEC = re.compile(r"<current_spec>\s*(\{.*?\})\s*</current_spec>", re.S)
 
@@ -77,6 +81,33 @@ class FakeRun:
             yield RuntimeEvent("tool.completed" if decision.allow else "tool.failed", {"id": "fake-write"})
             async for ev in self._stream(
                 "파일 쓰기가 승인되었습니다." if decision.allow else "파일 쓰기가 거부되었습니다."
+            ):
+                yield ev
+        elif sub := SUBAGENT.search(prompt):
+            kind, description = sub.group(1).strip(), sub.group(2).strip()
+            agent_input = {"subagent_type": kind, "description": description, "prompt": description}
+            decision = await self.on_permission("Agent", agent_input, "hook")
+            yield RuntimeEvent("tool.started", {"id": "fake-sub-0", "tool": "Agent", "input": agent_input})
+            if decision.allow:
+                await asyncio.sleep(0.3)
+                read_input = {"file_path": str(req.cwd / "README.md")}
+                await self.on_permission("Read", read_input, "hook")
+                yield RuntimeEvent(
+                    "tool.started",
+                    {
+                        "id": "fake-sub-0-read",
+                        "tool": "Read",
+                        "input": read_input,
+                        "subagent": True,
+                        "parent_tool_use_id": "fake-sub-0",
+                    },
+                )
+                yield RuntimeEvent("tool.completed", {"id": "fake-sub-0-read"})
+            yield RuntimeEvent("tool.completed" if decision.allow else "tool.failed", {"id": "fake-sub-0"})
+            async for ev in self._stream(
+                "서브 에이전트 작업을 마쳤습니다."
+                if decision.allow
+                else "서브 에이전트 호출이 거부되었습니다."
             ):
                 yield ev
         elif shell_marks := SHELL.findall(prompt):
