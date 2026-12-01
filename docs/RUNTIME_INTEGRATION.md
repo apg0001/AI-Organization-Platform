@@ -29,7 +29,7 @@
 | `setting_sources` | `["project"]` | 사용자 전역 allow 규칙이 앱 승인을 건너뛰지 않게 |
 | `disallowed_tools` | 권한에서 끈 도구 묶음(Bash 등) | deny 규칙은 모든 모드에서 우선 |
 | `permission_mode` | default · acceptEdits · plan · auto (bypassPermissions·dontAsk 금지) | auto의 실제 Claude Code 동작은 미검증(§5) |
-| `model` | 에이전트의 `model`(형식 검증을 통과한 값). 없거나 형식에 맞지 않으면 지정하지 않음 → Claude Code 기본 모델 | 실행을 시작할 때 읽으므로 **다음 실행부터 적용**(실행 중인 작업은 그대로). **미검증**: `opus`·`sonnet`·`haiku` 별칭을 실제 Claude Code가 받는지, 지정하지 않을 때 실제로 쓰이는 모델, `resume`으로 이어지는 세션에서 모델만 바꿔도 되는지(가짜 런타임은 모델을 무시) |
+| `model` | 결정 순서(#106, `services/model_defaults.effective_model`): 에이전트 `model` → 조직 `policy.default_model` → 시스템 기본(`app_settings["models"]`) → 셋 다 없으면 `--model`을 넘기지 않음 = Claude Code 기본(서버 프로세스 환경의 `ANTHROPIC_MODEL`이 `~/.claude/settings.json`의 `model`보다 우선 — Claude Code의 규칙). 형식에 맞지 않는 저장값은 없는 것으로 본다 | 실행을 시작할 때 읽으므로 **다음 실행부터 적용**(실행 중인 작업은 그대로). `fable` 별칭은 담당자가 번들 CLI의 별칭 목록에서 확인했다고 보고(문서 작성 때 직접 확인하지 않음). **미검증**: `fable`·`opus`·`sonnet`·`haiku` 별칭을 실제 Claude Code가 받는지, 지정하지 않을 때 실제로 쓰이는 모델, `resume`으로 이어지는 세션에서 모델만 바꿔도 되는지(가짜 런타임은 모델을 무시) |
 | `add_dirs` | 첨부 파일 폴더 | Read 도구로 첨부를 읽게 |
 | `skills` | 에이전트에게 허용된 Skill 이름 | SDK의 Skills 제한 옵션 |
 | `mcp_servers`, `strict_mcp_config=True` | 에이전트에게 허용된 MCP 서버의 원본 설정만 | 허용하지 않은 서버(사용자·프로젝트 설정)는 붙지 않음 |
@@ -55,6 +55,15 @@
 
 도구 입력 원문은 저장하지 않는다. `activity.target_of`가 경로·명령·검색어를 120자로 줄여 활동 패널에 쓴다.
 비용(`total_cost_usd`)은 SDK가 계산한 추정치다.
+
+### 서브 에이전트(#108)
+
+- Claude Code 자체 서브 에이전트(`Agent`·`Task` 도구)는 위임 묶음(`delegate`)이라, `can_delegate`가 있는 에이전트만 호출할 수 있다(없으면 정책이 거부, `require_approval`에 `delegate`가 있으면 승인).
+- 이 앱은 시작·끝만 알린다: `Agent`·`Task` 도구 시작 → `subagent.started`, 그 도구의 결과 → `subagent.finished`([API.md](API.md)). 서브 에이전트 안의 도구는
+  `run.activity`에 `parent_tool_use_id`로 이어 붙는다. 서브 에이전트가 쓴 글(텍스트·스트리밍)은 저장·표시하지 않는다(부모 응답만 메시지가 된다).
+- 조직 내부 위임(`delegate_task`·`request_review`·`run_plan`, `mcp__org__*`)과 다르다: 그쪽은 조직의 다른 에이전트를 같은 대화에서 별도 실행으로 띄우고
+  메시지·작업(Task)으로 남기며, 서브 에이전트는 부모 실행 안에서 Claude Code가 띄우는 임시 작업자라 DB 기록이 없다.
+- 가짜 런타임 표식 `[서브:종류:설명]`: Agent 도구 시작(권한 확인 포함) → 0.3초 뒤 서브 에이전트의 Read 도구(`parent_tool_use_id` 포함) → Agent 도구 끝.
 
 ## 5. 권한과 승인
 

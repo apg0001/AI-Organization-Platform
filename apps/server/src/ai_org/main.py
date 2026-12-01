@@ -23,6 +23,7 @@ from starlette.types import Scope
 from ai_org import __version__
 from ai_org.api import auth as auth_api
 from ai_org.api import chat, designs, desktop, organizations, projects, system, usage
+from ai_org.api import settings as settings_api
 from ai_org.config import Settings
 from ai_org.db import init_db, make_engine, session_factory
 from ai_org.models import Attachment
@@ -107,6 +108,7 @@ def create_app(
     app.include_router(chat.router)
     app.include_router(designs.router)
     app.include_router(usage.router)
+    app.include_router(settings_api.router)
     app.include_router(desktop.router)
     if settings.web_dist is not None and (settings.web_dist / "index.html").is_file():
         # 단일 프로세스: 백엔드가 웹 화면도 제공한다(데스크톱 번들, AI_ORG_WEB_DIST).

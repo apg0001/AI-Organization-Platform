@@ -221,7 +221,14 @@ class ClaudeCodeRun:
                         elif isinstance(block, ToolUseBlock):
                             yield RuntimeEvent(
                                 "tool.started",
-                                {"id": block.id, "tool": block.name, "input": block.input, "subagent": sub},
+                                {
+                                    "id": block.id,
+                                    "tool": block.name,
+                                    "input": block.input,
+                                    "subagent": sub,
+                                    # 어느 서브 에이전트(Agent/Task 호출)의 도구인지(#108)
+                                    "parent_tool_use_id": msg.parent_tool_use_id,
+                                },
                             )
                 elif isinstance(msg, UserMessage) and isinstance(msg.content, list):
                     for block in msg.content:

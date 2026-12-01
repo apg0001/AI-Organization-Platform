@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-01
+
+데스크톱 설치 파일은 여전히 서명하지 않았다.
+
+### 추가
+- 서브 에이전트 표시: Claude Code 서브 에이전트(Agent·Task 도구)의 시작·끝을 실시간 이벤트(`subagent.started`·`subagent.finished`)와 `/runs`의 `active_subagents`로 알리고, 사무실에 부모 옆 작은 캐릭터(부모당 4명, "+n")와 글 목록, 실행 패널에 "서브 에이전트 n개"로 보인다. 서브 에이전트의 글은 저장하지 않는다 (#108).
+- 사용량: Claude '주간(Fable)' 칸(`seven_day_fable`, 7일). 사용량 응답에 Fable 항목이 있을 때만 보이고 임계치 알림도 적용된다. 탐색 규칙은 AI Agent Usage Widget v0.10.0(MIT)에서 옮겼다. 실제 응답에 Fable 항목이 오는지는 미검증 (#107).
+- 기본 모델: 조직 기본 모델(조직 정책 `default_model`)과 시스템 기본 모델(`GET/PUT /api/v1/settings/models`, 모든 조직). 실행 모델은 에이전트 → 조직 → 시스템 → Claude Code 기본 순서로 정하고 다음 실행부터 적용한다 (#106).
+- 화면: 권한 표 위에 조직·시스템 기본 모델 선택, 에이전트 모델의 '기본값'에 실제로 쓰일 값 표시(예: `기본값 (조직: Fable)`), 모델 선택지에 `fable` 추가 (#106).
+
+### 변경
+- 조직 정책 `PATCH`는 보낸 필드만 바꾼다(전에는 정책 전체를 바꿨다). 설계 담당 AI의 제안은 에이전트 모델·조직 기본 모델을 바꾸지 않고 안내만 남긴다 (#106).
+
 ## [0.6.0] - 2026-11-27
 
 데스크톱 설치 파일은 여전히 서명하지 않았다.
@@ -14,7 +27,12 @@
 - 화면: 주 사이드바 접기·펴기 버튼을 상단 조직 줄 오른쪽으로 옮겼다(Ctrl+B 유지) (#95).
 
 ### 수정
+- 셸 경로 판정: 따옴표 안의 jq 필터(`jq -r '.[].name'`) 등 따옴표 안 글롭·중괄호를 작업 폴더 밖 경로로 잘못 보고 승인을 묻던 문제. 따옴표 안의 절대 경로·`..`·`~`는 계속 승인을 받는다 (#105).
+- 승인 요청: '항상 허용'을 쓸 수 없는 요청의 버튼을 회색 비활성으로 표시한다 (#105).
 - 셸 경로 판정: 슬래시로만 된 인자(`grep -rn "//" src`의 `//` 등)를 작업 폴더 밖 경로로 잘못 보고 승인을 묻던 문제. 단일 `/`와 `//etc/passwd`처럼 이름이 붙은 인자는 계속 승인을 받고, 승인 사유의 경로는 중복 없이 따옴표로 표시한다 (#94).
+
+### 보안
+- 셸 명령의 경로를 정적으로 확정할 수 없으면(명령·프로세스 치환, `$HOME/x`·`cat "$f"` 같은 변수 경로, `bash -c`·`eval`·`xargs`·`find -exec`·`ssh` 등 다시 셸로 해석되는 문자열) 작업 폴더 밖일 수 있다고 보고 허용 리스트·auto보다 먼저 승인을 받는다. 정상 명령(`for f in …; do cat "$f"; done`, `… | xargs grep x`)도 승인을 묻게 된다 (#105).
 
 ## [0.5.0] - 2026-11-27
 
@@ -124,7 +142,8 @@
 - 보안: 셸 명령 안의 작업 폴더 밖 경로를 감지해 사용자 승인을 요구(승인 요청에 사유 표시).
 - 라이선스: Apache License 2.0 적용(LICENSE, NOTICE).
 
-[Unreleased]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.6.0...develop
+[Unreleased]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.7.0...develop
+[0.7.0]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.3.0...v0.4.0

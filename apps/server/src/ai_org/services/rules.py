@@ -560,8 +560,11 @@ def glob_escapes(pattern: str, base: Path, roots: list[Path]) -> bool:
             return True
         if segment.startswith(".") and any(ch in segment for ch in GLOB_CHARS):
             return True
-    prefix = Path("/".join(static) or ".").expanduser()
-    resolved = prefix.resolve() if prefix.is_absolute() else (base / prefix).resolve()
+    try:
+        prefix = Path("/".join(static) or ".").expanduser()
+        resolved = prefix.resolve() if prefix.is_absolute() else (base / prefix).resolve()
+    except (RuntimeError, KeyError, OSError):
+        return True  # `~nouser` 등 해석할 수 없으면 밖일 수 있음
     return not _within(resolved, roots)
 
 
@@ -577,8 +580,11 @@ def file_outside(tool: str, tool_input: dict[str, Any], roots: list[Path]) -> bo
     for key in PATH_KEYS:
         raw = tool_input.get(key)
         if isinstance(raw, str) and raw:
-            target = Path(raw).expanduser()
-            resolved = target.resolve() if target.is_absolute() else (roots[0] / target).resolve()
+            try:
+                target = Path(raw).expanduser()
+                resolved = target.resolve() if target.is_absolute() else (roots[0] / target).resolve()
+            except (RuntimeError, KeyError, OSError):
+                return True  # `~nouser/x` 등 해석할 수 없으면 밖일 수 있음
             if not _within(resolved, roots):
                 return True
             if key == "path":

@@ -38,10 +38,11 @@ from ai_org.models import (
 )
 from ai_org.runtime.activity import classify, target_of
 from ai_org.runtime.base import AgentRuntime, OrgTool, PermissionDecision, PermissionSource, RunRequest
-from ai_org.schemas import AgentPermissions, stored_model, stored_permissions
+from ai_org.schemas import AgentPermissions, stored_permissions
 from ai_org.services import policy, rules
 from ai_org.services.bus import EventBus
 from ai_org.services.capabilities import resolve_mcp_servers, resolve_plugin_paths
+from ai_org.services.model_defaults import effective_model, get_system_default
 from ai_org.services.prompting import ContextLines, system_append, user_prompt
 
 log = logging.getLogger(__name__)
@@ -171,6 +172,12 @@ class ActiveRun:
     task_id: str | None = None
     # 위임 체인(이 실행에 이르기까지 위임한 에이전트들). 순환·깊이 제한에 쓴다.
     chain: tuple[str, ...] = ()
+    # 진행 중인 Claude Code 서브 에이전트(Agent/Task 도구 호출). tool_use_id → 정보. 메모리에만 둔다(#108).
+    subagents: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+SUBAGENT_TOOLS = ("Agent", "Task")
+MAX_SUBAGENT_DESCRIPTION = 120
 
 
 def utcnow() -> datetime:
@@ -561,7 +568,10 @@ class RunManager:
             prompt=user_prompt(prompt, ctx, attachments, broadcast=route.broadcast),
             cwd=cwd,
             system_prompt_append=system_append(org, agent, agents, depts, route.scope, route.team, delegates),
-            model=stored_model(agent.model),
+            # 결정 순서: 에이전트 → 조직 기본 → 시스템 기본 → (없으면 넘기지 않음: Claude Code 기본) #106
+            model=effective_model(
+                agent.model, (org.policy or {}).get("default_model"), get_system_default(db)
+            )[0],
             disallowed_tools=policy.disallowed_tools(perms),
             permission_mode=perms.permission_mode,
             add_dirs=tuple(sorted({Path(a.stored_path).parent for a in attachments})),
@@ -1045,16 +1055,22 @@ class RunManager:
                             "target": target_of(ev.data["tool"], tool_input),
                             "status": "running",
                             "subagent": bool(ev.data.get("subagent")),
+                            "parent_tool_use_id": ev.data.get("parent_tool_use_id"),
                             "at": utcnow().isoformat(),
                         }
                         activity.append(entry)
                         self._set_agent_status(run.agent_id, "working", entry["activity"])
                         self._publish_activity(run, entry)
+                        if ev.data["tool"] in SUBAGENT_TOOLS:
+                            self._subagent_started(run, ev.data["id"], tool_input)
                     elif ev.type in ("tool.completed", "tool.failed"):
                         for entry in activity:
                             if entry["id"] == ev.data["id"] and entry["status"] == "running":
                                 entry["status"] = "done" if ev.type == "tool.completed" else "failed"
                                 self._publish_activity(run, entry)
+                        if ev.data["id"] in run.subagents:
+                            status = "done" if ev.type == "tool.completed" else "failed"
+                            self._subagent_finished(run, ev.data["id"], status)
                         if not any(e["status"] == "running" for e in activity):
                             self._set_agent_status(run.agent_id, "thinking")
                     elif ev.type == "turn.completed":
@@ -1076,6 +1092,9 @@ class RunManager:
             for entry in activity:
                 if entry["status"] == "running":
                     entry["status"] = "cancelled" if final_status != "done" else "done"
+            # 끝나지 않은 서브 에이전트는 실행과 함께 끝낸다(사무실에 유령 캐릭터가 남지 않게).
+            for tool_use_id in list(run.subagents):
+                self._subagent_finished(run, tool_use_id, "done" if final_status == "done" else "cancelled")
             self._finish(run, session_row_id, final_status, error, content, activity, result)
             self.runs.pop(run.message_id, None)
             try:
@@ -1115,6 +1134,36 @@ class RunManager:
             else:
                 thread.session_id, thread.cwd = sid, str(cwd)
             db.commit()
+
+    def _subagent_started(self, run: ActiveRun, tool_use_id: str, tool_input: dict[str, Any]) -> None:
+        kind = tool_input.get("subagent_type")
+        description = tool_input.get("description")
+        info = {
+            "tool_use_id": tool_use_id,
+            "subagent_type": kind[:60] if isinstance(kind, str) and kind else "general-purpose",
+            "description": " ".join(description.split())[:MAX_SUBAGENT_DESCRIPTION]
+            if isinstance(description, str)
+            else "",
+            "started_at": utcnow().isoformat(),
+        }
+        run.subagents[tool_use_id] = info
+        self.bus.publish("subagent.started", **self._subagent_event(run, info), status="running")
+
+    def _subagent_finished(self, run: ActiveRun, tool_use_id: str, status: str) -> None:
+        info = run.subagents.pop(tool_use_id, None)
+        if info is not None:
+            self.bus.publish("subagent.finished", **self._subagent_event(run, info), status=status)
+
+    @staticmethod
+    def _subagent_event(run: ActiveRun, info: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "run_id": run.message_id,
+            "agent_id": run.agent_id,
+            "conversation_id": run.conversation_id,
+            "tool_use_id": info["tool_use_id"],
+            "subagent_type": info["subagent_type"],
+            "description": info["description"],
+        }
 
     def _publish_activity(self, run: ActiveRun, entry: dict[str, Any]) -> None:
         self.bus.publish(

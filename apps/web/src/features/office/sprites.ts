@@ -165,6 +165,9 @@ export function shortLabel(raw: string | null | undefined, max = MAX_LABEL): str
  * PC 이름을 쓴다. 제어 문자를 지우고 10자로 줄인다. 프롬프트·경로·명령은 서버에 없으므로 라벨에도 나올 수 없다.
  */
 export function labelFor(agent: AgentState, device: DeviceState | undefined): string {
+  if (agent.label) {
+    return shortLabel(agent.label) || agent.label;
+  }
   if (agent.role === "subagent") {
     return "하위";
   }
