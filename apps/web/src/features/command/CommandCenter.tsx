@@ -3,7 +3,7 @@
  * 스트리밍 텍스트와 도구 활동은 WebSocket 이벤트로 받아 화면에만 누적하고, 완료되면 서버의 확정본으로 바꾼다.
  */
 
-import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Building2,
   Check,
@@ -74,6 +74,7 @@ import { subagentSummary, useActiveRuns } from "@/features/office/subagents";
 
 import { alwaysButtonState } from "./approvalActions";
 import { ChatTabs } from "./ChatTabs";
+import { ConversationMenu, useConversationActions } from "./ConversationMenu";
 import { draftKey, pruneDrafts, recallScroll, rememberScroll } from "./drafts";
 import { ACTIVITY_LABELS, MessageView } from "./Messages";
 import {
@@ -188,6 +189,17 @@ export function CommandCenter() {
     lastActive.current = null;
     navigate(result.active ? `/command/${result.active}` : "/command", { replace: !result.active, flushSync: true });
   };
+  // 대화 설정(#121): 보관·삭제로 목록에서 빠진 대화의 탭은 닫는다(열려 있던 탭이면 이웃 탭으로).
+  const convActions = useConversationActions(orgId, (id) => {
+    if (tabs.includes(id) || id === conversationId) close(id);
+  });
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const archived = useQuery({
+    queryKey: ["conversations", orgId, "archived"],
+    queryFn: () => api<Conversation[]>(`/conversations?organization_id=${orgId}&archived=true`),
+    enabled: Boolean(orgId) && archivedOpen,
+  });
   // Alt+1~9(n번째 탭), Alt+W(현재 탭 닫기). 브라우저 탭 단축키(Ctrl+…)와 겹치지 않는다. 입력 중에도 동작한다.
   const shortcut = useRef<(e: KeyboardEvent) => void>(() => undefined);
   shortcut.current = (e: KeyboardEvent) => {
@@ -281,7 +293,15 @@ export function CommandCenter() {
           <li className="px-2 py-2 text-xs text-faint">아직 대화가 없습니다. 새 대화로 첫 업무를 지시하세요.</li>
         ) : null}
         {(conversations.data ?? []).map((c) => (
-          <li key={c.id}>
+          <li
+            key={c.id}
+            className="group/conv relative"
+            onContextMenu={(e) => {
+              // 우클릭으로도 같은 대화 설정 메뉴를 연다.
+              e.preventDefault();
+              setMenuFor(c.id);
+            }}
+          >
             <Link
               to={`/command/${c.id}`}
               aria-current={c.id === conversationId ? "page" : undefined}
@@ -304,7 +324,7 @@ export function CommandCenter() {
                 openInNewTab(c.id);
               }}
               className={cn(
-                "flex flex-col gap-0.5 rounded-md px-2 py-1.5 transition-colors",
+                "flex flex-col gap-0.5 rounded-md py-1.5 pr-8 pl-2 transition-colors",
                 c.id === conversationId ? "bg-surface-3" : "hover:bg-surface-2",
               )}
             >
@@ -328,9 +348,44 @@ export function CommandCenter() {
                 <span className="shrink-0">{timeAgo(c.updated_at)}</span>
               </span>
             </Link>
+            {/* 마우스를 올리거나 포커스하면 보인다. 키보드로는 항목 다음 Tab으로 닿는다. */}
+            <ConversationMenu
+              conversation={c}
+              actions={convActions}
+              onOpenInNewTab={() => openInNewTab(c.id)}
+              open={menuFor === c.id}
+              onOpenChange={(o) => setMenuFor(o ? c.id : null)}
+              className="absolute top-1.5 right-1 opacity-0 group-hover/conv:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+            />
           </li>
         ))}
       </ul>
+      {/* 보관된 대화(#121): 펼치면 불러온다. 되돌리기·삭제는 같은 메뉴로. */}
+      <div className="border-t border-border px-2 py-1.5">
+        <button
+          type="button"
+          aria-expanded={archivedOpen}
+          className="flex w-full cursor-pointer items-center justify-between rounded-sm px-1 py-1 text-xs text-faint hover:text-fg"
+          onClick={() => setArchivedOpen((v) => !v)}
+        >
+          보관된 대화
+          <span>{archivedOpen ? "접기" : "펼치기"}</span>
+        </button>
+        {archivedOpen ? (
+          <ul aria-label="보관된 대화" className="flex max-h-48 flex-col gap-0.5 overflow-y-auto pt-1">
+            {archived.isLoading ? <LoadingState /> : null}
+            {archived.data?.length === 0 ? <li className="px-1 py-1 text-xs text-faint">보관된 대화가 없습니다.</li> : null}
+            {(archived.data ?? []).map((c) => (
+              <li key={c.id} className="flex items-center gap-1 rounded-md px-1 py-0.5 hover:bg-surface-2">
+                <span className="min-w-0 flex-1 truncate text-xs text-muted" title={c.title}>
+                  {c.title}
+                </span>
+                <ConversationMenu conversation={c} actions={convActions} />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
     </section>
   );
 
@@ -358,6 +413,7 @@ export function CommandCenter() {
         {/* 활성 탭의 내용만 그린다(비활성 탭은 그리지 않음). '채팅' 영역(region)은 그 안에 그대로 둔다. */}
         <div role="tabpanel" id="chat-tab-panel" aria-labelledby={`chat-tab-${conversationId}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
         <ChatPane
+          headerMenu={(c) => <ConversationMenu conversation={c} actions={convActions} />}
           focusComposer={focusTarget === conversationId}
           onFocused={() => setFocusTarget(null)}
           switcher={
@@ -430,6 +486,7 @@ export function CommandCenter() {
         </DialogContent>
       </Dialog>
 
+      {convActions.dialogs}
       <Dialog open={newOpen} onOpenChange={setNewOpen}>
         <NewConversation
           org={org.data}
@@ -549,7 +606,10 @@ function ChatPane({
   onOpenMatrix,
   focusComposer = false,
   onFocused,
+  headerMenu,
 }: {
+  /** 대화 머리의 대화 설정 메뉴(#121). */
+  headerMenu?: (conversation: ConversationDetail) => ReactNode;
   /** 탭을 바꿔 열렸으면 내용을 불러온 뒤 입력창으로 포커스를 옮긴다(#96). */
   focusComposer?: boolean;
   onFocused?: () => void;
@@ -745,7 +805,15 @@ function ChatPane({
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="채팅">
-      <ChatHeader conversation={c} agents={agents} panelOpen={panelOpen} togglePanel={togglePanel} switcher={switcher} onOpenMatrix={onOpenMatrix} />
+      <ChatHeader
+        conversation={c}
+        agents={agents}
+        panelOpen={panelOpen}
+        togglePanel={togglePanel}
+        switcher={switcher}
+        onOpenMatrix={onOpenMatrix}
+        menu={headerMenu?.(c)}
+      />
       <div
         ref={scrollRef}
         onScroll={(e) => {
@@ -829,7 +897,10 @@ function ChatHeader({
   togglePanel,
   switcher,
   onOpenMatrix,
+  menu,
 }: {
+  /** 대화 설정 메뉴(#121). */
+  menu?: ReactNode;
   onOpenMatrix: () => void;
   switcher?: ReactNode;
   conversation: ConversationDetail;
@@ -867,6 +938,7 @@ function ChatHeader({
       <div className="flex items-center gap-2">
         {switcher}
         <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{conversation.title}</h2>
+        {menu}
         <span className="text-2xs text-faint max-lg:hidden">누구에게</span>
         <Select
           aria-label="대화 대상"
