@@ -201,6 +201,7 @@
 | GET | `/fs/browse?path=&hidden=` | 서버 컴퓨터 폴더 탐색(프로젝트 추가용). 홈 폴더 안만(심볼릭 링크 해석 후 검사, 밖이면 403), 하위 폴더 이름만(파일 제외), 숨김 폴더는 `hidden=true`일 때만, 최대 500개 → `{path, home, parent, is_git, kind, entries:[{name, path, is_git, kind}], truncated}` |
 | GET/POST | `/projects` | 목록 / 등록(등록 경로 안만, 심볼릭 링크 해석) |
 | GET/PATCH/DELETE | `/projects/{id}` | Git 정보 포함 상세 / 이름·설명·조직 / 등록 해제(파일 유지) |
+| GET | `/projects/{id}/git/graph?limit=&base=` | 커밋 그래프(읽기 전용, #123) → `{available, branch, head, base:{name, ahead, behind} 또는 null, commits:[{sha, short, parents[], subject(200자), author_name, committed_at, refs[]}], truncated}`. git 저장소가 아니거나 폴더가 없으면 `{available:false, reason}`. `limit`은 기본 30, 1 이상(100을 넘으면 100으로 줄임). `base`는 실제로 있는 로컬·원격 브랜치만(형식이 틀리거나 없으면 422). 주지 않으면 origin/HEAD가 가리키는 브랜치 → develop → main(로컬 먼저, 현재 브랜치 자신은 제외). 앞섬·뒤짐은 로컬에 있는 ref 기준(원격 fetch 안 함). 작성자 이메일은 넣지 않는다. 프로젝트 없음 404, git 실행 불가·시간 초과 503 |
 | GET | `/projects/{id}/tree?path=` | 한 단계 디렉터리 목록(프로젝트 밖 403) |
 
 ## WebSocket
