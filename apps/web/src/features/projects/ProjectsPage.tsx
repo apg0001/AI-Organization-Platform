@@ -12,6 +12,7 @@ import { useOrganizations, useProjectRoots, useProjects } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 import { FolderPicker } from "./FolderPicker";
+import { GitGraph } from "./GitGraph";
 
 /** 로컬 프로젝트 관리. 브라우저는 경로 문자열만 보내고, 탐색·검증은 로컬 백엔드가 등록된 경로 안에서만 한다. */
 export function ProjectsPage() {
@@ -127,6 +128,7 @@ export function ProjectsPage() {
                     </IconButton>
                   </div>
                   {selected === p.id ? <GitPanel projectId={p.id} /> : null}
+                  {selected === p.id ? <GitGraph projectId={p.id} /> : null}
                   {p.organization_id && selected !== p.id ? (
                     <span className="text-2xs text-faint">조직: {orgName.get(p.organization_id)}</span>
                   ) : null}
