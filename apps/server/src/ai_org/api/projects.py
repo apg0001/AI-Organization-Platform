@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 from sqlalchemy import select
 
 from ai_org.deps import DB, not_found
@@ -20,6 +20,7 @@ from ai_org.schemas import (
     ProjectRootIn,
     ProjectRootOut,
 )
+from ai_org.services import git_graph
 from ai_org.services import projects as svc
 
 router = APIRouter(prefix="/api/v1", tags=["projects"])
@@ -194,6 +195,25 @@ def get_project(project_id: str, db: DB) -> ProjectDetail:
     path = Path(project.path)
     git = svc.git_info(path) if path.is_dir() else GitInfo(is_repo=False, error="path missing")
     return ProjectDetail(**_out(project).model_dump(), git=git)
+
+
+@router.get("/projects/{project_id}/git/graph")
+def project_git_graph(
+    project_id: str, db: DB, limit: int = Query(default=30, ge=1), base: str | None = None
+) -> dict[str, Any]:
+    """현재 브랜치·기준 브랜치 대비 앞섬/뒤짐·최근 커밋 그래프(읽기 전용, #123). 원격 fetch는 하지 않는다."""
+    project = db.get(Project, project_id)
+    if project is None:
+        raise not_found("project")
+    path = Path(project.path)
+    if not path.is_dir():
+        return {"available": False, "reason": "프로젝트 폴더가 없습니다."}
+    try:
+        return git_graph.graph(path, limit=limit, base=base)
+    except git_graph.BadBase as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except git_graph.GitUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
 
 
 @router.get("/projects/{project_id}/tree")

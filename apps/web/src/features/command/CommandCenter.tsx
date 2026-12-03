@@ -3,8 +3,9 @@
  * 스트리밍 텍스트와 도구 활동은 WebSocket 이벤트로 받아 화면에만 누적하고, 완료되면 서버의 확정본으로 바꾼다.
  */
 
-import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowDown,
   Building2,
   Check,
   CheckCheck,
@@ -73,7 +74,10 @@ import { dockItems, showDock } from "./dockState";
 import { subagentSummary, useActiveRuns } from "@/features/office/subagents";
 
 import { alwaysButtonState } from "./approvalActions";
+import { SCROLL_BOTTOM_KEYS, isAtBottom, isScrollBottomKey } from "@/lib/shortcuts";
+
 import { ChatTabs } from "./ChatTabs";
+import { ConversationMenu, useConversationActions } from "./ConversationMenu";
 import { draftKey, pruneDrafts, recallScroll, rememberScroll } from "./drafts";
 import { ACTIVITY_LABELS, MessageView } from "./Messages";
 import {
@@ -188,6 +192,17 @@ export function CommandCenter() {
     lastActive.current = null;
     navigate(result.active ? `/command/${result.active}` : "/command", { replace: !result.active, flushSync: true });
   };
+  // 대화 설정(#121): 보관·삭제로 목록에서 빠진 대화의 탭은 닫는다(열려 있던 탭이면 이웃 탭으로).
+  const convActions = useConversationActions(orgId, (id) => {
+    if (tabs.includes(id) || id === conversationId) close(id);
+  });
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const archived = useQuery({
+    queryKey: ["conversations", orgId, "archived"],
+    queryFn: () => api<Conversation[]>(`/conversations?organization_id=${orgId}&archived=true`),
+    enabled: Boolean(orgId) && archivedOpen,
+  });
   // Alt+1~9(n번째 탭), Alt+W(현재 탭 닫기). 브라우저 탭 단축키(Ctrl+…)와 겹치지 않는다. 입력 중에도 동작한다.
   const shortcut = useRef<(e: KeyboardEvent) => void>(() => undefined);
   shortcut.current = (e: KeyboardEvent) => {
@@ -281,7 +296,15 @@ export function CommandCenter() {
           <li className="px-2 py-2 text-xs text-faint">아직 대화가 없습니다. 새 대화로 첫 업무를 지시하세요.</li>
         ) : null}
         {(conversations.data ?? []).map((c) => (
-          <li key={c.id}>
+          <li
+            key={c.id}
+            className="group/conv relative"
+            onContextMenu={(e) => {
+              // 우클릭으로도 같은 대화 설정 메뉴를 연다.
+              e.preventDefault();
+              setMenuFor(c.id);
+            }}
+          >
             <Link
               to={`/command/${c.id}`}
               aria-current={c.id === conversationId ? "page" : undefined}
@@ -304,7 +327,7 @@ export function CommandCenter() {
                 openInNewTab(c.id);
               }}
               className={cn(
-                "flex flex-col gap-0.5 rounded-md px-2 py-1.5 transition-colors",
+                "flex flex-col gap-0.5 rounded-md py-1.5 pr-8 pl-2 transition-colors",
                 c.id === conversationId ? "bg-surface-3" : "hover:bg-surface-2",
               )}
             >
@@ -328,9 +351,44 @@ export function CommandCenter() {
                 <span className="shrink-0">{timeAgo(c.updated_at)}</span>
               </span>
             </Link>
+            {/* 마우스를 올리거나 포커스하면 보인다. 키보드로는 항목 다음 Tab으로 닿는다. */}
+            <ConversationMenu
+              conversation={c}
+              actions={convActions}
+              onOpenInNewTab={() => openInNewTab(c.id)}
+              open={menuFor === c.id}
+              onOpenChange={(o) => setMenuFor(o ? c.id : null)}
+              className="absolute top-1.5 right-1 opacity-0 group-hover/conv:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+            />
           </li>
         ))}
       </ul>
+      {/* 보관된 대화(#121): 펼치면 불러온다. 되돌리기·삭제는 같은 메뉴로. */}
+      <div className="border-t border-border px-2 py-1.5">
+        <button
+          type="button"
+          aria-expanded={archivedOpen}
+          className="flex w-full cursor-pointer items-center justify-between rounded-sm px-1 py-1 text-xs text-faint hover:text-fg"
+          onClick={() => setArchivedOpen((v) => !v)}
+        >
+          보관된 대화
+          <span>{archivedOpen ? "접기" : "펼치기"}</span>
+        </button>
+        {archivedOpen ? (
+          <ul aria-label="보관된 대화" className="flex max-h-48 flex-col gap-0.5 overflow-y-auto pt-1">
+            {archived.isLoading ? <LoadingState /> : null}
+            {archived.data?.length === 0 ? <li className="px-1 py-1 text-xs text-faint">보관된 대화가 없습니다.</li> : null}
+            {(archived.data ?? []).map((c) => (
+              <li key={c.id} className="flex items-center gap-1 rounded-md px-1 py-0.5 hover:bg-surface-2">
+                <span className="min-w-0 flex-1 truncate text-xs text-muted" title={c.title}>
+                  {c.title}
+                </span>
+                <ConversationMenu conversation={c} actions={convActions} />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
     </section>
   );
 
@@ -358,6 +416,7 @@ export function CommandCenter() {
         {/* 활성 탭의 내용만 그린다(비활성 탭은 그리지 않음). '채팅' 영역(region)은 그 안에 그대로 둔다. */}
         <div role="tabpanel" id="chat-tab-panel" aria-labelledby={`chat-tab-${conversationId}`} className="flex min-h-0 min-w-0 flex-1 flex-col">
         <ChatPane
+          headerMenu={(c) => <ConversationMenu conversation={c} actions={convActions} />}
           focusComposer={focusTarget === conversationId}
           onFocused={() => setFocusTarget(null)}
           switcher={
@@ -430,6 +489,7 @@ export function CommandCenter() {
         </DialogContent>
       </Dialog>
 
+      {convActions.dialogs}
       <Dialog open={newOpen} onOpenChange={setNewOpen}>
         <NewConversation
           org={org.data}
@@ -549,7 +609,10 @@ function ChatPane({
   onOpenMatrix,
   focusComposer = false,
   onFocused,
+  headerMenu,
 }: {
+  /** 대화 머리의 대화 설정 메뉴(#121). */
+  headerMenu?: (conversation: ConversationDetail) => ReactNode;
   /** 탭을 바꿔 열렸으면 내용을 불러온 뒤 입력창으로 포커스를 옮긴다(#96). */
   focusComposer?: boolean;
   onFocused?: () => void;
@@ -600,6 +663,30 @@ function ChatPane({
   }, [conversationId, messageCount]);
 
   useEffect(() => setUnseen([]), [conversationId]);
+
+  // '맨 아래로'(#122): 맨 아래에서 벗어나면 보이고, 누르면(또는 Alt+↓) 맨 아래로 가서 다시 새 메시지를 따라간다.
+  const [atBottom, setAtBottom] = useState(true);
+  const scrollToBottom = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stick.current = true;
+    setAtBottom(true);
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollTo({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });
+  };
+  const scrollKey = useRef(scrollToBottom);
+  scrollKey.current = scrollToBottom;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isScrollBottomKey(e)) return;
+      e.preventDefault();
+      scrollKey.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  // 화면 아래쪽(맨 아래로 가면 보일 곳)에서 끝난 새 응답 수. 위쪽 응답은 '새 응답' 알림에서만 보인다.
+  const unseenBelow = unseen.filter((u) => !u.above).length;
 
   const jumpTo = (messageId: string) => {
     const el = scrollRef.current?.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
@@ -745,12 +832,21 @@ function ChatPane({
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="채팅">
-      <ChatHeader conversation={c} agents={agents} panelOpen={panelOpen} togglePanel={togglePanel} switcher={switcher} onOpenMatrix={onOpenMatrix} />
+      <ChatHeader
+        conversation={c}
+        agents={agents}
+        panelOpen={panelOpen}
+        togglePanel={togglePanel}
+        switcher={switcher}
+        onOpenMatrix={onOpenMatrix}
+        menu={headerMenu?.(c)}
+      />
       <div
         ref={scrollRef}
         onScroll={(e) => {
           const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          stick.current = isAtBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
+          if (stick.current !== atBottom) setAtBottom(stick.current);
           rememberScroll(conversationId, { top: el.scrollTop, stick: stick.current });
         }}
         className="min-h-0 flex-1 overflow-y-auto"
@@ -792,7 +888,24 @@ function ChatPane({
       </div>
       <PendingApprovalBanner conversationId={c.id} agents={agents} />
       <NoProjectNotice conversationId={c.id} organizationId={c.organization_id} projectId={c.project_id} onLinked={refresh} />
-      <div className="mx-auto w-full max-w-3xl">
+      <div className="relative mx-auto w-full max-w-3xl">
+        {!atBottom ? (
+          <button
+            type="button"
+            aria-label={unseenBelow ? `맨 아래로 (새 응답 ${unseenBelow}개)` : "맨 아래로"}
+            title={`맨 아래로 (${SCROLL_BOTTOM_KEYS})`}
+            onClick={scrollToBottom}
+            className="overlay-in absolute right-4 bottom-full z-10 mb-2 flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-border-strong bg-surface-2 px-3 text-xs text-fg shadow-overlay transition-colors duration-[120ms] hover:bg-surface-3"
+          >
+            <ArrowDown className="size-3.5" aria-hidden />
+            맨 아래로
+            {unseenBelow ? (
+              <span className="rounded-full bg-primary px-1.5 text-2xs font-semibold text-white tabular" aria-hidden>
+                {unseenBelow}
+              </span>
+            ) : null}
+          </button>
+        ) : null}
         <LiveDock
           items={live}
           visible={visible}
@@ -829,7 +942,10 @@ function ChatHeader({
   togglePanel,
   switcher,
   onOpenMatrix,
+  menu,
 }: {
+  /** 대화 설정 메뉴(#121). */
+  menu?: ReactNode;
   onOpenMatrix: () => void;
   switcher?: ReactNode;
   conversation: ConversationDetail;
@@ -867,6 +983,7 @@ function ChatHeader({
       <div className="flex items-center gap-2">
         {switcher}
         <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{conversation.title}</h2>
+        {menu}
         <span className="text-2xs text-faint max-lg:hidden">누구에게</span>
         <Select
           aria-label="대화 대상"

@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-03
+
+데스크톱 설치 파일은 여전히 서명하지 않았다.
+
+### 추가
+- 프로젝트 커밋 그래프: 프로젝트를 펼치면 '커밋 그래프'(접힌 것이 기본)에서 현재 브랜치·기준 브랜치 대비 앞섬/뒤짐과 최근 커밋(최대 100개, 레인 6개)을 본다. 로컬 ref 기준·읽기 전용, API `GET /projects/{id}/git/graph` (#123).
+- 채팅 '맨 아래로' 버튼(맨 아래에서 벗어나면 입력창 위에 표시, 아래쪽 새 응답 수, Alt+↓)과 앱 단축키 목록 창(탭 줄 '단축키 보기') (#122).
+- 커맨드 센터 대화 설정 메뉴(사이드바 ⋯·우클릭·대화 머리 ⋯): 이름 바꾸기, 새 탭에서 열기, 보관(실행 취소, '보관된 대화'에서 되돌리기·삭제), 삭제(확인 창, 실행 중이면 중지 후 삭제, 되돌릴 수 없음) (#121).
+
+### 변경
+- 탭 줄의 키보드 아이콘을 누를 수 있는 '단축키 보기' 버튼으로 바꿨다(앱 단축키 목록을 연다) (#122).
+
+### 수정
+- 지운 조직을 화면이 계속 다시 조회해 404가 나던 문제(4xx 재시도 안 함, 남은 조직으로 이동) (#127)
+
 ## [0.7.0] - 2026-12-01
 
 데스크톱 설치 파일은 여전히 서명하지 않았다.
@@ -142,7 +157,8 @@
 - 보안: 셸 명령 안의 작업 폴더 밖 경로를 감지해 사용자 승인을 요구(승인 요청에 사유 표시).
 - 라이선스: Apache License 2.0 적용(LICENSE, NOTICE).
 
-[Unreleased]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.7.0...develop
+[Unreleased]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.8.0...develop
+[0.8.0]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/apg0001/AI-Organization-Platform/compare/v0.4.0...v0.5.0

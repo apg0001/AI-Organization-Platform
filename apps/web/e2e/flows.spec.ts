@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -241,6 +242,12 @@ test("커맨드 센터: 스트리밍 응답·명령·멘션 자동완성·승인
   await expect(page.getByRole("button", { name: "CEO에게 업무 지시" })).toBeVisible();
   expect(page.url()).not.toBe(openUrl);
   await page.goto(openUrl); // 다른 조직 대화 링크를 열면 조직이 그 대화의 조직으로 돌아온다
+  // 첫 조직 이름이 실제로 보일 때까지 기다린다(불러오는 중의 '조직 없음'도 '두 번째 조직이 아님'에 맞아 너무 일찍 지나가지 않게).
+  const firstOrgName = await page.evaluate(async () => {
+    const orgs = (await (await fetch("/api/v1/organizations")).json()) as { name: string }[];
+    return orgs.find((o) => o.name !== "E2E 두 번째 조직")!.name;
+  });
+  await expect(page.getByRole("button", { name: "조직 선택" })).toContainText(firstOrgName);
   await expect(page.getByRole("button", { name: "조직 선택" })).not.toContainText("E2E 두 번째 조직");
   // 뒤 테스트가 첫 조직을 쓰므로 두 번째 조직은 지운다.
   await page.evaluate(async () => {
@@ -624,6 +631,111 @@ test("사무실: 서브 에이전트가 나타났다가 끝나면 사라진다(#
   expect(consoleErrors, errorReport()).toEqual([]);
 });
 
+test("대화 설정: 이름 바꾸기·보관과 되돌리기·삭제(#121)", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "커맨드 센터", exact: true }).click();
+  await expect(page).toHaveURL(/\/command\/[^/]+$/);
+  const before = page.url();
+  // 다른 테스트가 쓰는 대화를 건드리지 않게 새 대화를 만들어 쓴다.
+  await page.getByRole("button", { name: "새 대화" }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "대화 시작" }).click();
+  await expect(page).not.toHaveURL(before);
+  const mine = page.url();
+  const chat = page.getByRole("region", { name: "채팅" });
+  const list = page.getByRole("navigation", { name: "주 메뉴" }).getByRole("region", { name: "대화 목록" });
+  const tabs = page.getByRole("tablist", { name: "열린 대화" });
+  const name = "E2E 이름 바꾼 대화";
+
+  // 이름 바꾸기(대화 머리의 메뉴) → 머리·목록·탭에 반영된다.
+  await chat.getByRole("button", { name: /^대화 설정: / }).click();
+  await page.getByRole("menuitem", { name: "이름 바꾸기" }).click();
+  const rename = page.getByRole("dialog", { name: "대화 이름 바꾸기" });
+  await rename.getByLabel("이름").fill("   ");
+  await rename.getByRole("button", { name: "저장" }).click();
+  await expect(rename.getByRole("alert")).toHaveText("이름을 입력하세요.");
+  await rename.getByLabel("이름").fill(name);
+  await rename.getByRole("button", { name: "저장" }).click();
+  await expect(rename).toHaveCount(0);
+  await expect(chat.getByRole("heading", { name })).toBeVisible();
+  await expect(list.getByRole("link", { name: new RegExp(name) })).toBeVisible();
+  await expect(tabs.getByRole("tab", { name })).toBeVisible();
+
+  // 보관(목록에서 우클릭으로 메뉴를 연다) → 목록과 탭에서 빠지고, '보관된 대화'에서 되돌린다.
+  await list.getByRole("link", { name: new RegExp(name) }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "보관" }).click();
+  await expect(list.getByRole("link", { name: new RegExp(name) })).toHaveCount(0);
+  await expect(tabs.getByRole("tab", { name })).toHaveCount(0);
+  await expect(page).not.toHaveURL(mine);
+  await list.getByRole("button", { name: "보관된 대화" }).click();
+  const archived = list.getByRole("list", { name: "보관된 대화" });
+  await archived.getByRole("button", { name: `대화 설정: ${name}` }).click();
+  await page.getByRole("menuitem", { name: "대화 목록으로 되돌리기" }).click();
+  await expect(list.getByRole("link", { name: new RegExp(name) })).toBeVisible();
+  await expect(archived.getByText(name)).toHaveCount(0);
+
+  // 삭제 → 확인 창 뒤 목록에서 사라지고, 열려 있던 탭이 닫히며 주소가 바뀐다.
+  await list.getByRole("link", { name: new RegExp(name) }).click();
+  await expect(page).toHaveURL(mine);
+  await list.getByRole("link", { name: new RegExp(name) }).hover();
+  await list.getByRole("button", { name: `대화 설정: ${name}` }).click();
+  await page.getByRole("menuitem", { name: "삭제…" }).click();
+  const confirm = page.getByRole("dialog", { name: "대화를 삭제할까요?" });
+  await expect(confirm.getByText("메시지와 첨부 파일이 함께 삭제되며 되돌릴 수 없습니다.")).toBeVisible();
+  await confirm.getByRole("button", { name: "삭제" }).click();
+  await expect(list.getByRole("link", { name: new RegExp(name) })).toHaveCount(0);
+  await expect(tabs.getByRole("tab", { name })).toHaveCount(0);
+  await expect(page).not.toHaveURL(mine);
+  expect(consoleErrors, errorReport()).toEqual([]);
+});
+
+test("채팅 '맨 아래로' 버튼·Alt+↓와 단축키 보기(#122)", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "커맨드 센터", exact: true }).click();
+  await expect(page).toHaveURL(/\/command\/[^/]+$/);
+  const before = page.url();
+  await page.getByRole("button", { name: "새 대화" }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "대화 시작" }).click();
+  await expect(page).not.toHaveURL(before);
+
+  // 단축키 보기: 키보드 아이콘 버튼 → 목록 → Esc로 닫히고 포커스가 버튼으로.
+  const shortcutsButton = page.getByRole("button", { name: "단축키 보기" });
+  await shortcutsButton.click();
+  const shortcuts = page.getByRole("dialog", { name: "단축키" });
+  await expect(shortcuts.getByText("Alt+↓")).toBeVisible();
+  await expect(shortcuts.getByText("사이드바 접기·펴기")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(shortcuts).toHaveCount(0);
+  await expect(shortcutsButton).toBeFocused();
+
+  // 긴 대화를 만든다(가짜 런타임 응답에는 코드 블록이 있어 길다).
+  const input = page.getByLabel("메시지");
+  const answers = page.locator("[data-message-id]").getByText("가짜 런타임 응답입니다:");
+  for (let i = 1; i <= 6; i += 1) {
+    await input.fill(`긴 대화 ${i}`);
+    await input.press("Enter");
+    await expect(answers).toHaveCount(i);
+  }
+  const scroller = page.locator('section[aria-label="채팅"] > div[aria-live="polite"]');
+  const toBottom = page.getByRole("button", { name: /^맨 아래로/ });
+  const distance = () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  await expect(toBottom).toHaveCount(0); // 맨 아래면 숨김
+
+  // 위로 스크롤하면 버튼이 보이고, 누르면 맨 아래로 가며 사라진다.
+  await scroller.evaluate((el) => el.scrollTo({ top: 0 }));
+  await expect(toBottom).toBeVisible();
+  await toBottom.click();
+  await expect.poll(distance).toBeLessThan(80);
+  await expect(toBottom).toHaveCount(0);
+
+  // Alt+↓로도 같다.
+  await scroller.evaluate((el) => el.scrollTo({ top: 0 }));
+  await expect(toBottom).toBeVisible();
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect.poll(distance).toBeLessThan(80);
+  await expect(toBottom).toHaveCount(0);
+  expect(consoleErrors, errorReport()).toEqual([]);
+});
+
 test("프로젝트 등록과 기능 관리·사무실 화면", async ({ page }) => {
   await login(page);
   const root = mkdtempSync(join(tmpdir(), "ai-org-e2e-code-"));
@@ -686,6 +798,61 @@ test("프로젝트 등록과 기능 관리·사무실 화면", async ({ page }) 
     });
   });
   await expect(page.getByRole("list", { name: "최근 업무 전달" }).getByText("QA 엔지니어")).toBeVisible();
+});
+
+test("프로젝트 커밋 그래프: git 저장소는 커밋 목록, 아니면 사유(#123)", async ({ page }) => {
+  await login(page);
+  // 임시 폴더에 작은 git 저장소를 만든다(분기 하나와 병합 하나).
+  const root = mkdtempSync(join(tmpdir(), "ai-org-e2e-git-"));
+  const repo = join(root, "graph-repo");
+  mkdirSync(repo);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=E2E", "-c", "user.email=e2e@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: repo });
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(repo, "a.txt"), "1");
+  git("add", ".");
+  git("commit", "-q", "-m", "첫 커밋");
+  git("checkout", "-q", "-b", "feature");
+  writeFileSync(join(repo, "b.txt"), "2");
+  git("add", ".");
+  git("commit", "-q", "-m", "기능 커밋");
+  git("checkout", "-q", "main");
+  writeFileSync(join(repo, "c.txt"), "3");
+  git("add", ".");
+  git("commit", "-q", "-m", "메인 커밋");
+  git("merge", "-q", "--no-ff", "feature", "-m", "기능 병합");
+  // 화면의 '폴더에서 추가'와 같이 그 폴더 자체를 탐색 경로(깊이 0)로 등록한 뒤 프로젝트로 등록한다.
+  const statuses = await page.evaluate(async (repoPath) => {
+    const headers = { "content-type": "application/json" };
+    const r1 = await fetch("/api/v1/project-roots", { method: "POST", headers, body: JSON.stringify({ path: repoPath, max_depth: 0 }) });
+    const r2 = await fetch("/api/v1/projects", { method: "POST", headers, body: JSON.stringify({ path: repoPath }) });
+    return [r1.status, r2.status];
+  }, repo);
+  expect(statuses.every((s) => s < 300), `등록 응답: ${statuses.join(", ")}`).toBe(true);
+
+  // 화면 밖(fetch)에서 등록했으므로 새로고침해 프로젝트 목록 캐시를 버린다(캐시가 남으면 graph-repo가 안 보인다).
+  await page.reload();
+  await page.getByRole("link", { name: "프로젝트", exact: true }).click();
+  // 프로젝트 이름 버튼(펼치기)만 고른다(후보 목록·등록 해제 버튼에도 이름이 들어 있다).
+  const projectButton = (name: string) => page.locator("button[aria-expanded]").filter({ hasText: name }).first();
+  await expect(projectButton("graph-repo")).toBeVisible();
+  await projectButton("graph-repo").click();
+  const graph = page.getByRole("region", { name: "커밋 그래프" });
+  await graph.getByRole("button", { name: /커밋 그래프/ }).click();
+  const commits = graph.getByRole("list", { name: "최근 커밋" });
+  await expect(commits.getByRole("listitem")).toHaveCount(4);
+  await expect(commits.getByRole("listitem").first()).toContainText("기능 병합");
+  await expect(commits).toContainText("기능 커밋");
+  await expect(commits.getByText("main", { exact: true })).toBeVisible(); // 현재 브랜치 ref 배지
+  await expect(graph.getByText("로컬 기준입니다", { exact: false })).toBeVisible();
+
+  // git 저장소가 아닌 프로젝트(앞 테스트의 sample-app)는 사유를 보인다.
+  await projectButton("graph-repo").click(); // 접기
+  await projectButton("sample-app").click();
+  const plain = page.getByRole("region", { name: "커밋 그래프" });
+  await plain.getByRole("button", { name: /커밋 그래프/ }).click();
+  await expect(plain.getByText("git 저장소가 아닙니다.")).toBeVisible();
+  expect(consoleErrors, errorReport()).toEqual([]);
 });
 
 test("로그아웃 후 다시 로그인", async ({ page }) => {
