@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -241,6 +242,12 @@ test("커맨드 센터: 스트리밍 응답·명령·멘션 자동완성·승인
   await expect(page.getByRole("button", { name: "CEO에게 업무 지시" })).toBeVisible();
   expect(page.url()).not.toBe(openUrl);
   await page.goto(openUrl); // 다른 조직 대화 링크를 열면 조직이 그 대화의 조직으로 돌아온다
+  // 첫 조직 이름이 실제로 보일 때까지 기다린다(불러오는 중의 '조직 없음'도 '두 번째 조직이 아님'에 맞아 너무 일찍 지나가지 않게).
+  const firstOrgName = await page.evaluate(async () => {
+    const orgs = (await (await fetch("/api/v1/organizations")).json()) as { name: string }[];
+    return orgs.find((o) => o.name !== "E2E 두 번째 조직")!.name;
+  });
+  await expect(page.getByRole("button", { name: "조직 선택" })).toContainText(firstOrgName);
   await expect(page.getByRole("button", { name: "조직 선택" })).not.toContainText("E2E 두 번째 조직");
   // 뒤 테스트가 첫 조직을 쓰므로 두 번째 조직은 지운다.
   await page.evaluate(async () => {
@@ -791,6 +798,61 @@ test("프로젝트 등록과 기능 관리·사무실 화면", async ({ page }) 
     });
   });
   await expect(page.getByRole("list", { name: "최근 업무 전달" }).getByText("QA 엔지니어")).toBeVisible();
+});
+
+test("프로젝트 커밋 그래프: git 저장소는 커밋 목록, 아니면 사유(#123)", async ({ page }) => {
+  await login(page);
+  // 임시 폴더에 작은 git 저장소를 만든다(분기 하나와 병합 하나).
+  const root = mkdtempSync(join(tmpdir(), "ai-org-e2e-git-"));
+  const repo = join(root, "graph-repo");
+  mkdirSync(repo);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=E2E", "-c", "user.email=e2e@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: repo });
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(repo, "a.txt"), "1");
+  git("add", ".");
+  git("commit", "-q", "-m", "첫 커밋");
+  git("checkout", "-q", "-b", "feature");
+  writeFileSync(join(repo, "b.txt"), "2");
+  git("add", ".");
+  git("commit", "-q", "-m", "기능 커밋");
+  git("checkout", "-q", "main");
+  writeFileSync(join(repo, "c.txt"), "3");
+  git("add", ".");
+  git("commit", "-q", "-m", "메인 커밋");
+  git("merge", "-q", "--no-ff", "feature", "-m", "기능 병합");
+  // 화면의 '폴더에서 추가'와 같이 그 폴더 자체를 탐색 경로(깊이 0)로 등록한 뒤 프로젝트로 등록한다.
+  const statuses = await page.evaluate(async (repoPath) => {
+    const headers = { "content-type": "application/json" };
+    const r1 = await fetch("/api/v1/project-roots", { method: "POST", headers, body: JSON.stringify({ path: repoPath, max_depth: 0 }) });
+    const r2 = await fetch("/api/v1/projects", { method: "POST", headers, body: JSON.stringify({ path: repoPath }) });
+    return [r1.status, r2.status];
+  }, repo);
+  expect(statuses.every((s) => s < 300), `등록 응답: ${statuses.join(", ")}`).toBe(true);
+
+  // 화면 밖(fetch)에서 등록했으므로 새로고침해 프로젝트 목록 캐시를 버린다(캐시가 남으면 graph-repo가 안 보인다).
+  await page.reload();
+  await page.getByRole("link", { name: "프로젝트", exact: true }).click();
+  // 프로젝트 이름 버튼(펼치기)만 고른다(후보 목록·등록 해제 버튼에도 이름이 들어 있다).
+  const projectButton = (name: string) => page.locator("button[aria-expanded]").filter({ hasText: name }).first();
+  await expect(projectButton("graph-repo")).toBeVisible();
+  await projectButton("graph-repo").click();
+  const graph = page.getByRole("region", { name: "커밋 그래프" });
+  await graph.getByRole("button", { name: /커밋 그래프/ }).click();
+  const commits = graph.getByRole("list", { name: "최근 커밋" });
+  await expect(commits.getByRole("listitem")).toHaveCount(4);
+  await expect(commits.getByRole("listitem").first()).toContainText("기능 병합");
+  await expect(commits).toContainText("기능 커밋");
+  await expect(commits.getByText("main", { exact: true })).toBeVisible(); // 현재 브랜치 ref 배지
+  await expect(graph.getByText("로컬 기준입니다", { exact: false })).toBeVisible();
+
+  // git 저장소가 아닌 프로젝트(앞 테스트의 sample-app)는 사유를 보인다.
+  await projectButton("graph-repo").click(); // 접기
+  await projectButton("sample-app").click();
+  const plain = page.getByRole("region", { name: "커밋 그래프" });
+  await plain.getByRole("button", { name: /커밋 그래프/ }).click();
+  await expect(plain.getByText("git 저장소가 아닙니다.")).toBeVisible();
+  expect(consoleErrors, errorReport()).toEqual([]);
 });
 
 test("로그아웃 후 다시 로그인", async ({ page }) => {
