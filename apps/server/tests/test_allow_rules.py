@@ -327,12 +327,22 @@ def test_glob_regex() -> None:
 
 
 def test_outside_paths_win_over_rules_and_auto(root: list[Path]) -> None:
-    for mode in ("default", "auto"):
+    for mode in ("default", "acceptEdits", "plan", "auto"):
         perms = shell_perms(permission_mode=mode, allow_rules=["Bash(cat:*)", "Read(**)", "Edit(**)"])
         shell = policy.decide(perms, "Bash", {"command": "cat /etc/passwd"}, root)
-        assert shell.action == "ask" and shell.outside is True
-        assert policy.decide(perms, "Read", {"file_path": "/etc/passwd"}, root).action == "deny"
+        read = policy.decide(perms, "Read", {"file_path": "/etc/passwd"}, root)
+        if mode == "auto":
+            # #133: auto의 폴더 밖 '읽기'는 시크릿이 아니면 허용
+            # (셸은 통과 뒤 허용 규칙, 파일 도구는 명시적 허용).
+            assert shell.action == "allow" and read.action == "allow" and read.explicit is True
+            assert policy.decide(perms, "Read", {"file_path": "/etc/shadow"}, root).action == "deny"
+            assert policy.decide(perms, "Bash", {"command": "cat /etc/shadow"}, root).action == "ask"
+        else:
+            assert shell.action == "ask" and shell.outside is True
+            assert read.action == "deny"
+        # 쓰기는 어떤 모드에서도 폴더 밖을 넘지 못한다.
         assert policy.decide(perms, "Write", {"file_path": "../x"}, root).action == "deny"
+        assert policy.decide(perms, "Bash", {"command": "cat a > ../x"}, root).action == "ask"
 
 
 def test_disabled_tools_win_over_rules_and_auto(root: list[Path]) -> None:
@@ -636,8 +646,8 @@ def test_auto_mode_run(chat: TestClient, fake: FakeRuntime) -> None:
     kind, msg = next_step(chat, org, conv, reply, seen)
     assert kind == "done" and [a["status"] for a in msg["activity"]] == ["done", "failed"]
 
-    # 되묻기에도 폴더 밖 판정이 다시 적용된다(파일 도구는 거부).
-    fake.script = [("ask", "Read", {"file_path": "/etc/passwd"})]
+    # 되묻기에도 시크릿 판정이 다시 적용된다(파일 도구는 거부).
+    fake.script = [("ask", "Read", {"file_path": "/etc/shadow"})]
     kind, msg = next_step(chat, org, conv, send(chat, conv), seen)
     assert kind == "done" and msg["activity"][0]["status"] == "failed"
 
@@ -1044,6 +1054,22 @@ def test_prefix_rejection_message_points_to_exact_rule() -> None:
             rules.parse(rule)
 
 
+# #133: auto 모드에서 통과하는 폴더 밖 읽기(확장 없음·시크릿 아님)
+# `secret`이라는 이름은 #133 리뷰 C1 뒤 시크릿 이름 규칙(`*secret*`)에 걸려 auto에서도 묻는다.
+AUTO_READABLE = {"cat ../x", "cat link"}
+AUTO_READABLE_FILE = [
+    {"pattern": "../*"},
+    {"pattern": "src/../../*"},
+    {"pattern": "link/*"},
+    {"pattern": "*.py", "path": "link"},
+    {"pattern": "*.py", "path": "/etc"},  # 깊지 않은 글롭은 이름만 본다(/etc 자체는 시크릿이 아님)
+    {"pattern": "key", "glob": "/home/x/**"},
+    {"pattern": "key", "glob": "../**/*.pem"},
+    {"pattern": "key", "glob": "~/**"},
+    {"pattern": "key", "path": "../other"},
+]
+
+
 @pytest.mark.parametrize(
     "command",
     [
@@ -1066,6 +1092,10 @@ def test_shell_outside_paths_ask_before_rules(root: list[Path], tmp_path: Path, 
     for mode in ("default", "auto"):
         perms = shell_perms(permission_mode=mode, require_approval=[], allow_rules=["Bash(cat:*)"])
         verdict = policy.decide(perms, "Bash", {"command": command}, root)
+        if mode == "auto" and command in AUTO_READABLE:
+            # #133: 확장이 없고 시크릿이 아닌 폴더 밖 읽기는 auto에서 통과한다.
+            assert verdict.action == "allow", command
+            continue
         assert verdict.action == "ask" and verdict.outside is True, (mode, command)
         assert rules.suggest("Bash", {"command": command}, root, group="shell", outside=True)[0] is None
 
@@ -1110,7 +1140,11 @@ def test_file_tool_path_arguments_outside_are_denied(
         perms = AgentPermissions(permission_mode=mode, allow_rules=["Read(**)"])
         for source in ("hook", "runtime"):
             verdict = policy.decide(perms, tool, tool_input, root, source=source)  # type: ignore[arg-type]
-            assert verdict.action == "deny" and verdict.outside is True, (mode, source)
+            if mode == "auto" and tool_input in AUTO_READABLE_FILE:
+                # #133: 시크릿이 아닌 폴더 밖 읽기는 auto에서 명시적 허용(되묻기에도 통과).
+                assert verdict.action == "allow" and verdict.explicit is True, (tool_input, source)
+                continue
+            assert verdict.action == "deny" and verdict.outside is True, (mode, source, tool_input)
     assert rules.match(["Read(**)"], tool, tool_input, root) is None
     assert rules.suggest(tool, tool_input, root)[0] is None
 
@@ -1388,10 +1422,12 @@ def test_default_project_conversation_keeps_outside_judgement(
     workspace = settings.home / "workspaces" / org["id"] / ceo["id"]
     fake.script = [
         ("tool", "Read", {"file_path": "package.json"}),  # 프로젝트 안: 규칙 일치
-        ("tool", "Read", {"file_path": str(code / "other" / "x")}),  # 옆 폴더: 거부
-        ("tool", "Write", {"file_path": str(workspace / "x.txt")}),  # 전용 폴더도 이 대화에서는 밖이다
-        ("ask", "Glob", {"pattern": str(code / "*")}),
-        ("tool", "Bash", {"command": "cat ../other/x"}),  # 셸은 승인
+        ("tool", "Read", {"file_path": str(code / "other" / "x")}),  # 옆 폴더 읽기: auto라 허용(#133)
+        ("tool", "Read", {"file_path": str(code / "other" / ".env")}),  # 시크릿: 거부
+        ("tool", "Write", {"file_path": str(workspace / "x.txt")}),  # 쓰기: 전용 폴더도 이 대화에서는 밖이다
+        ("ask", "Glob", {"pattern": str(code / "*")}),  # 되묻기도 읽기라 허용
+        ("tool", "Bash", {"command": "cat ../other/x"}),  # 읽기 전용 셸: 통과
+        ("tool", "Bash", {"command": "cat ../other/x > ../other/y"}),  # 쓰기 리다이렉션: 승인
     ]
     seen: set[str] = set()
     reply = send(chat, conv)
@@ -1400,7 +1436,8 @@ def test_default_project_conversation_keeps_outside_judgement(
     assert "작업 폴더 밖" in approval["detail"]["reason"] and approval["detail"]["always_rule"] is None
     decide(chat, approval, allow=False)
     msg = wait_message(chat, conv["id"], reply)
-    assert [a["status"] for a in msg["activity"]] == ["done", "failed", "failed", "failed", "failed"]
+    statuses = [a["status"] for a in msg["activity"]]
+    assert statuses == ["done", "done", "failed", "failed", "done", "done", "failed"]
     assert fake.requests[-1].cwd == Path(project["path"])
 
 

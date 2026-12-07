@@ -183,7 +183,7 @@ export function usePermissionChange(): {
           ))}
         </ul>
         {others > 0 ? <p className="mt-3 text-xs text-faint">권한이 넓어지지 않는 에이전트 {others}명의 변경도 함께 저장합니다.</p> : null}
-        <p className="mt-3 text-xs text-faint">꺼 둔 도구와 작업 폴더 밖 경로는 어떤 모드·허용 규칙으로도 열리지 않습니다.</p>
+        <p className="mt-3 text-xs text-faint">꺼 둔 도구는 어떤 모드·허용 규칙으로도 열리지 않습니다. 작업 폴더 밖 쓰기·삭제·실행과 시크릿은 계속 승인을 받습니다(auto 모드는 폴더 밖 읽기만 묻지 않음).</p>
         <DialogFooter>
           <Button variant="ghost" onClick={() => setConfirm(null)}>
             취소

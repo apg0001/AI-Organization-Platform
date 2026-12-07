@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ai_org.schemas import AgentPermissions
-from ai_org.services import rules
+from ai_org.services import rules, sensitive
 
 SHELL_TOOLS = ("Bash", "BashOutput", "KillShell", "KillBash", "Monitor")
 WRITE_TOOLS = ("Edit", "MultiEdit", "Write", "NotebookEdit")
@@ -256,23 +256,479 @@ def _is_relative_path(arg: str, base: Path | None) -> bool:
         return False
 
 
-def outside_paths(command: str, roots: list[Path]) -> list[str]:
-    out = []
+def outside_targets(command: str, roots: list[Path]) -> list[tuple[str, Path | None]]:
+    """작업 폴더 밖을 가리키는 셸 인자와 그 실제 경로. 확장·해석할 수 없으면 경로는 None(= 알 수 없음)."""
+    out: list[tuple[str, Path | None]] = []
     for raw, base, expands in _shell_args(command, roots[0]):
         if raw in SAFE_DEVICES:
             continue
         target = _expand_user(raw)
         if expands or target is None:
-            out.append(raw)
+            out.append((raw, None))
             continue
         try:
             resolved = target.resolve() if target.is_absolute() else ((base or roots[0]) / target).resolve()
         except (OSError, RuntimeError):
-            out.append(raw)  # 해석할 수 없는 경로(링크 순환 등)는 밖일 수 있다고 본다.
+            out.append((raw, None))  # 해석할 수 없는 경로(링크 순환 등)는 밖일 수 있다고 본다.
             continue
         if not within(resolved, roots):
-            out.append(raw)
-    return list(dict.fromkeys(out))  # 같은 값은 한 번만(순서 유지)
+            out.append((raw, resolved))
+    return out
+
+
+def outside_paths(command: str, roots: list[Path]) -> list[str]:
+    return list(dict.fromkeys(raw for raw, _ in outside_targets(command, roots)))  # 같은 값은 한 번만
+
+
+# ── auto 모드의 작업 폴더 밖 읽기(#133) ─────────────────────────────────────
+# auto에서는 시크릿이 아닌 폴더 밖 '읽기'를 허용한다. 쓰기·실행 가능한 명령은 계속 승인(기존과 같다).
+
+# 파일을 읽기만 하는 Claude Code 도구(쓰기 도구는 넣지 않는다).
+READ_FILE_TOOLS = frozenset({"Read", "Grep", "Glob", "NotebookRead", "LS"})
+SECRET_REASON = "작업 폴더 밖의 민감한 경로(자격 증명·키·앱 데이터)를 참조합니다"  # noqa: S105
+# 읽기 전용 셸 명령. 근거: 파일·표준 출력 말고는 쓰지 않고 다른 명령을 실행하지 않는다.
+# 아래 옵션 검사(_read_only_segment)로 쓰기·실행 옵션(`sort -o`, `find -exec`, `rg --pre` 등)은 걸러 낸다.
+# sed·awk·python3·node·gh·docker·curl은 쓰기·실행·네트워크가 가능해 넣지 않는다.
+READ_ONLY_COMMANDS = frozenset(
+    {
+        "cd",
+        "pwd",
+        "ls",
+        "cat",
+        "head",
+        "tail",
+        "wc",
+        "stat",
+        "file",
+        "du",
+        "tree",
+        "realpath",
+        "readlink",
+        "grep",
+        "egrep",
+        "fgrep",
+        "rg",
+        "find",
+        "git",
+        "jq",
+        "sort",
+        "uniq",
+        "cut",
+        "diff",
+        "cmp",
+        "md5sum",
+        "sha1sum",
+        "sha256sum",
+        "sha512sum",
+        "basename",
+        "dirname",
+        "echo",
+        "printf",
+        "test",
+        "[",
+        "true",
+        "false",
+        "for",
+        "done",
+    }
+)
+# 읽기 전용 명령에서 허용하는 긴 옵션(출력 형식·필터·범위만). 쓰기(`--output`)·실행(`--pre`,
+# `--compress-program`, `--ext-diff`)·임시 파일(`--temporary-directory`) 옵션은 넣지 않는다.
+SAFE_LONG_OPTIONS = frozenset(
+    {
+        # 공통
+        "--help",
+        "--version",
+        "--color",
+        "--colour",
+        "--no-color",
+        "--null",
+        "--zero",
+        "--quiet",
+        "--silent",
+        "--verbose",
+        # grep·rg
+        "--recursive",
+        "--dereference-recursive",
+        "--line-number",
+        "--ignore-case",
+        "--smart-case",
+        "--case-sensitive",
+        "--include",
+        "--exclude",
+        "--exclude-dir",
+        "--files-with-matches",
+        "--files-without-match",
+        "--count",
+        "--fixed-strings",
+        "--extended-regexp",
+        "--basic-regexp",
+        "--perl-regexp",
+        "--word-regexp",
+        "--line-regexp",
+        "--invert-match",
+        "--context",
+        "--after-context",
+        "--before-context",
+        "--max-count",
+        "--only-matching",
+        "--no-filename",
+        "--with-filename",
+        "--text",
+        "--binary-files",
+        "--no-messages",
+        "--regexp",
+        "--heading",
+        "--no-heading",
+        "--hidden",
+        "--no-ignore",
+        "--glob",
+        "--iglob",
+        "--type",
+        "--type-not",
+        "--files",
+        "--max-depth",
+        "--max-filesize",
+        "--column",
+        "--vimgrep",
+        "--json",
+        "--sort",
+        "--multiline",
+        "--trim",
+        "--null-data",
+        "--label",
+        "--stats",
+        # ls·tree·du·stat·file·wc·head·tail
+        "--all",
+        "--almost-all",
+        "--long",
+        "--human-readable",
+        "--reverse",
+        "--time",
+        "--time-style",
+        "--classify",
+        "--directory",
+        "--group-directories-first",
+        "--full-time",
+        "--inode",
+        "--size",
+        "--format",
+        "--width",
+        "--quoting-style",
+        "--literal",
+        "--indicator-style",
+        "--dereference",
+        "--summarize",
+        "--apparent-size",
+        "--total",
+        "--bytes",
+        "--block-size",
+        "--threshold",
+        "--files0-from",
+        "--printf",
+        "--terse",
+        "--file-system",
+        "--brief",
+        "--mime",
+        "--mime-type",
+        "--mime-encoding",
+        "--no-dereference",
+        "--dirsfirst",
+        "--noreport",
+        "--charset",
+        "--gitignore",
+        "--lines",
+        "--words",
+        "--chars",
+        "--max-line-length",
+        "--zero-terminated",
+        # realpath·readlink
+        "--canonicalize",
+        "--canonicalize-existing",
+        "--canonicalize-missing",
+        "--no-newline",
+        "--relative-to",
+        "--relative-base",
+        "--strip",
+        "--logical",
+        "--physical",
+        # jq(`--from-file`·`--rawfile`·`--slurpfile`은 파일을 읽기만 한다
+        # — 그 경로도 폴더 밖·시크릿 검사를 받는다)
+        "--raw-output",
+        "--compact-output",
+        "--slurp",
+        "--null-input",
+        "--arg",
+        "--argjson",
+        "--rawfile",
+        "--slurpfile",
+        "--tab",
+        "--indent",
+        "--sort-keys",
+        "--exit-status",
+        "--join-output",
+        "--raw-input",
+        "--from-file",
+        "--ascii-output",
+        "--seq",
+        "--stream",
+        # sort·uniq·cut
+        "--numeric-sort",
+        "--human-numeric-sort",
+        "--unique",
+        "--key",
+        "--field-separator",
+        "--stable",
+        "--version-sort",
+        "--general-numeric-sort",
+        "--month-sort",
+        "--check",
+        "--merge",
+        "--ignore-leading-blanks",
+        "--dictionary-order",
+        "--repeated",
+        "--skip-fields",
+        "--skip-chars",
+        "--check-chars",
+        "--all-repeated",
+        "--fields",
+        "--delimiter",
+        "--characters",
+        "--complement",
+        "--only-delimited",
+        "--output-delimiter",
+        # diff·cmp·해시
+        "--unified",
+        "--new-file",  # diff
+        "--ignore-all-space",
+        "--ignore-space-change",
+        "--ignore-blank-lines",
+        "--side-by-side",
+        "--suppress-common-lines",
+        "--report-identical-files",
+        "--minimal",
+        "--strip-trailing-cr",
+        "--normal",
+        "--print-bytes",
+        "--ignore-initial",
+        "--binary",
+        "--tag",
+        "--status",
+        "--strict",
+        "--warn",
+        # git(읽기 하위 명령의 출력 옵션. `--no-ext-diff`·`--no-textconv`는 외부 프로그램을 끄는 쪽이다)
+        "--oneline",
+        "--stat",
+        "--shortstat",
+        "--name-only",
+        "--name-status",
+        "--graph",
+        "--decorate",
+        "--pretty",
+        "--since",
+        "--until",
+        "--after",
+        "--before",
+        "--author",
+        "--committer",
+        "--grep",
+        "--skip",
+        "--short",
+        "--porcelain",
+        "--branch",
+        "--cached",
+        "--staged",
+        "--numstat",
+        "--summary",
+        "--abbrev-commit",
+        "--abbrev",
+        "--abbrev-ref",
+        "--show-toplevel",
+        "--is-inside-work-tree",
+        "--verify",
+        "--symbolic-full-name",
+        "--patch",
+        "--no-patch",
+        "--first-parent",
+        "--merges",
+        "--no-merges",
+        "--follow",
+        "--date",
+        "--relative-date",
+        "--word-diff",
+        "--color-words",
+        "--others",
+        "--exclude-standard",
+        "--modified",
+        "--deleted",
+        "--ignored",
+        "--untracked-files",
+        "--show-current",
+        "--list",
+        "--remotes",
+        "--contains",
+        "--merged",
+        "--no-merged",
+        "--no-index",
+        "--function-context",
+        "--dirstat",
+        "--raw",
+        "--parents",
+        "--topo-order",
+        "--date-order",
+        "--left-right",
+        "--boundary",
+        "--line-porcelain",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-pager",
+    }
+)
+GIT_READ_SUBCOMMANDS = frozenset(
+    {"log", "show", "status", "diff", "branch", "rev-parse", "ls-files", "blame"}
+)
+GIT_UNSAFE_ARGS = ("--output", "--ext-diff", "--exec-path", "--git-dir", "--work-tree", "--textconv")
+FIND_UNSAFE = re.compile(r"^-(exec|execdir|ok|okdir|delete|fprint\w*|fls)$")
+# 허용하는 리다이렉션: 오류·출력 버리기만(`2>/dev/null`, `> /dev/null`, `2>&1`)
+DISCARD_FD = re.compile(r"^\d?>&\d$")
+DISCARD_NULL = re.compile(r"^(\d|&)?>>?/dev/null$")
+DISCARD_OP = re.compile(r"^(\d|&)?>>?$")
+
+
+def _read_only_segment(words: list[Word]) -> bool:
+    index, name = _head(words)
+    before = [w[0] for w in words[:index]]
+    # 앞 대입(`GIT_EXTERNAL_DIFF=./x.sh git diff`, `GIT_CONFIG_GLOBAL=…`)·래퍼(env·sudo·nohup)를 거친
+    # 명령은 읽기 전용으로 보지 않는다(환경 변수로 실행할 프로그램을 바꿀 수 있다, 리뷰 I1).
+    if any(_name(v) not in KEYWORDS for v in before):
+        return False
+    if index >= len(words):
+        return True
+    if name not in READ_ONLY_COMMANDS:
+        return False
+    args = [w[0] for w in words[index + 1 :]]
+    # 긴 옵션은 알려진 안전 옵션만(허용 목록, 리뷰 I2). 모르는 `--xxx`가 있으면 읽기 전용이 아니다
+    # (`sort --compress-program=./x.sh`처럼 실행·쓰기 옵션이 숨어 있을 수 있다).
+    if any(a.startswith("--") and a != "--" and a.split("=", 1)[0] not in SAFE_LONG_OPTIONS for a in args):
+        return False
+    for position, (value, mask) in enumerate(words):
+        if ">" not in "".join(ch for ch, mark in zip(value, mask, strict=False) if mark == "u"):
+            continue
+        nxt = words[position + 1][0] if position + 1 < len(words) else ""
+        if DISCARD_FD.match(value) or DISCARD_NULL.match(value):
+            continue
+        if DISCARD_OP.match(value) and nxt == "/dev/null":
+            continue
+        return False  # 파일로 쓰는 리다이렉션
+    if name == "rg" and any(a.startswith("--pre") for a in args):
+        return False
+    if name == "find" and any(FIND_UNSAFE.match(a) for a in args):
+        return False
+    if name == "sort" and any(
+        a.startswith("--output") or (a.startswith("-") and not a.startswith("--") and "o" in a) for a in args
+    ):
+        return False  # `sort -o 파일`은 쓴다
+    if name == "uniq" and len([a for a in args if not a.startswith("-")]) > 1:
+        return False  # 두 번째 인자는 출력 파일
+    if name in ("tree", "file") and any(a.startswith(("-o", "-C")) for a in args):
+        return False
+    if name == "git":
+        rest = list(args)
+        while rest and rest[0].startswith("-"):
+            if rest[0] != "-C" or len(rest) < 2:
+                return False  # -c·--git-dir 등 전역 옵션
+            rest = rest[2:]  # `git -C <경로>`: 경로는 폴더 밖·시크릿 검사를 받는다
+        if not rest or rest[0] not in GIT_READ_SUBCOMMANDS:
+            return False
+        if any(a.startswith(GIT_UNSAFE_ARGS) or a == "-c" for a in rest[1:]):
+            return False
+        if rest[0] == "branch" and any(
+            a not in ("-a", "-r", "--list", "-v", "-vv", "--all") for a in rest[1:]
+        ):
+            return False
+    return True
+
+
+def read_only_command(command: str) -> bool:
+    """모든 조각이 읽기 전용 명령인가(쓰기 리다이렉션·tee·실행 옵션 없음)."""
+    segments = shell_segments(command)
+    return bool(segments) and all(_read_only_segment(words) for words in segments)
+
+
+def _resolve(raw: str, base: Path) -> Path | None:
+    target = _expand_user(raw)
+    if target is None:
+        return None
+    try:
+        return target.resolve() if target.is_absolute() else (base / target).resolve()
+    except (OSError, RuntimeError):
+        return None
+
+
+def _target_secret(path: Path | None, deep: bool) -> bool:
+    """폴더 밖 대상 하나가 시크릿일 수 있는가(해석 불가 포함).
+
+    deep: 디렉터리 내용을 통째로 읽는 요청(`grep -r`·`rg`·Grep 도구·`**` 글롭)이면 그 아래까지 본다.
+    이름만 보거나 들어가기만 하는 요청(`cd`, `ls`, `find -name`, `git -C`)은 그 경로 자체만 본다.
+    """
+    if path is None:
+        return True
+    if deep and path.is_dir():
+        return sensitive.dir_may_hold_secret(path)
+    return sensitive.is_secret_path(path)
+
+
+RECURSIVE_GREP = re.compile(r"^-[A-Za-z]*[rR][A-Za-z]*$")
+
+
+def reads_recursively(command: str) -> bool:
+    """디렉터리 내용을 재귀로 읽는 조각이 있는가(`grep -r`, `rg`, `diff -r`)."""
+    for words in shell_segments(command):
+        index, name = _head(words)
+        args = [w[0] for w in words[index + 1 :]]
+        if name == "rg":
+            return True
+        if name in ("grep", "egrep", "fgrep", "diff") and any(
+            RECURSIVE_GREP.match(a) or a in ("--recursive", "--dereference-recursive") for a in args
+        ):
+            return True
+    return False
+
+
+def _file_read_targets(
+    tool: str, tool_input: dict[str, Any], roots: list[Path]
+) -> list[tuple[Path | None, bool]]:
+    """파일 읽기 도구가 실제로 읽을 폴더 밖 대상과 깊이 검사 여부. 알 수 없으면 경로 None."""
+    base = roots[0]
+    targets: list[tuple[Path | None, bool]] = []
+    for key in PATH_KEYS:
+        raw = tool_input.get(key)
+        if isinstance(raw, str) and raw:
+            resolved = _resolve(raw, roots[0])
+            targets.append((resolved, tool == "Grep"))  # Grep은 디렉터리 내용을 통째로 읽는다
+            if key == "path" and resolved is not None and resolved.is_dir():
+                base = resolved
+    pattern = tool_input.get("pattern") if tool == "Glob" else None
+    if isinstance(pattern, str) and pattern:
+        parts = pattern.split("/")
+        static: list[str] = []
+        for part in parts:
+            if any(ch in part for ch in "*?[{"):
+                break
+            static.append(part)
+        rest = parts[len(static) :]
+        names = [p.lower() for p in rest]
+        if any(n in sensitive.SECRET_DIR_NAMES or sensitive.secret_name(n) for n in names):
+            targets.append((None, True))  # 글롭 부분에 시크릿 폴더·파일 이름(`*/.ssh/*`, `**/*.pem`)
+        elif rules.BRACE_ESCAPE.search(pattern) or any(
+            p == ".." or (p.startswith(".") and any(ch in p for ch in "*?[{")) for p in rest
+        ):
+            targets.append((None, True))  # 글롭이 `..`으로 풀릴 수 있으면 대상을 알 수 없다
+        else:
+            prefix = "/".join(static) or "."
+            resolved = _resolve(prefix if prefix.startswith(("/", "~")) else str(base / prefix), base)
+            targets.append((resolved, "**" in pattern))  # `**`는 그 아래 전체를 훑는다
+    return [(t, deep) for t, deep in targets if t is None or not within(t, roots)]
 
 
 # ── 정적으로 경로를 확정할 수 없는 명령(#105 H1) ────────────────────────────
@@ -570,6 +1026,7 @@ def decide(
     group = group_of(tool, tool_input)
     shell = group in ("shell", "file_delete")
     command = tool_input.get("command")
+    outside_read = False  # auto에서 폴더 밖 읽기로 통과시킨 셸 명령인가(#133)
 
     # ① 꺼 둔 도구는 auto 모드여도, 허용 규칙이 있어도 쓸 수 없다.
     if shell and not perms.allow_shell:
@@ -583,29 +1040,46 @@ def decide(
     if group == "delegate" and not perms.can_delegate:
         return Verdict("deny", group, "이 에이전트는 하위 에이전트에 위임할 수 없습니다.")
 
-    # ② 작업 폴더 밖 경로: 파일 도구는 거부, 셸은 항상 사람이 확인(허용 리스트·auto보다 먼저).
-    # 경로성 인자 전부를 본다: file_path·notebook_path·path, Glob의 pattern, Grep의 glob.
+    # ② 경로를 정적으로 확정할 수 없는 명령(치환·변수 경로·다시 셸로 해석되는 문자열)은
+    # 작업 폴더 밖일 수 있다고 보고 사람이 확인한다(허용 리스트·auto보다 먼저, #105 H1).
+    if shell and isinstance(command, str) and (unknown := unresolvable_reason(command)):
+        return Verdict("ask", group, unknown, outside=True)
+
+    # ③ 시크릿 → ④ 작업 폴더 밖. 경로성 인자 전부를 본다: file_path·notebook_path·path, Glob의 pattern,
+    # Grep의 glob. 기본: 파일 도구는 거부, 셸은 사람이 확인(허용 리스트·auto보다 먼저).
+    # auto 모드의 '읽기'만 예외(#133): 시크릿이 아니면 폴더 밖이어도 읽게 한다.
     if rules.file_outside(tool, tool_input, roots):
+        if tool in READ_FILE_TOOLS:
+            if any(_target_secret(t, deep) for t, deep in _file_read_targets(tool, tool_input, roots)):
+                return Verdict("deny", group, SECRET_REASON, outside=True)
+            if mode == "auto":
+                # 파일 읽기 도구는 명시적 허용: Claude Code가 되물어도 그대로 통과한다(읽기만 하므로).
+                return Verdict("allow", group, "auto 모드: 작업 폴더 밖 읽기", explicit=True, outside=True)
         return Verdict("deny", group, "허용된 작업 범위 밖의 경로입니다.", outside=True)
-    if shell:
-        escaped = outside_paths(command, roots) if isinstance(command, str) and roots else []
-        if escaped:
-            verb = "삭제하려 합니다" if group == "file_delete" else "참조합니다"
-            return Verdict(
-                "ask",
-                group,
-                f"작업 폴더 밖 경로를 {verb}: " + ", ".join(f"'{p}'" for p in escaped[:3]),
-                outside=True,
-            )
-        # 경로를 정적으로 확정할 수 없는 명령(치환·변수 경로·다시 셸로 해석되는 문자열)은
-        # 작업 폴더 밖일 수 있다고 보고 사람이 확인한다(허용 리스트·auto보다 먼저, #105 H1).
-        unknown = unresolvable_reason(command) if isinstance(command, str) else None
-        if unknown:
-            return Verdict("ask", group, unknown, outside=True)
+    if shell and isinstance(command, str) and roots:
+        targets = outside_targets(command, roots)
+        if targets:
+            deep = reads_recursively(command)
+            secret = [raw for raw, path in targets if _target_secret(path, deep)]
+            if mode == "auto" and not secret and group == "shell" and read_only_command(command):
+                # 셸은 단순 통과(명시적 허용 아님): Claude Code가 스스로 되물으면 사람에게 묻는다.
+                # 셸 문법을 정적으로 다 알 수 없으므로 Claude Code의 판단을 한 겹 더 남긴다.
+                outside_read = True
+            else:
+                escaped = list(dict.fromkeys(secret or [raw for raw, _ in targets]))
+                if secret:
+                    reason = SECRET_REASON + ": " + ", ".join(f"'{p}'" for p in escaped[:3])
+                else:
+                    verb = "삭제하려 합니다" if group == "file_delete" else "참조합니다"
+                    reason = f"작업 폴더 밖 경로를 {verb}: " + ", ".join(f"'{p}'" for p in escaped[:3])
+                return Verdict("ask", group, reason, outside=True)
 
     # ③ 허용 리스트에 맞으면 묻지 않는다(삭제·위임은 규칙 대상이 아니다).
     if group not in ("file_delete", "delegate"):
         matched = rules.match(perms.allow_rules, tool, tool_input, roots)
+        if matched is not None and outside_read:
+            # 폴더 밖 읽기는 허용 규칙에 맞아도 단순 통과로 낮춘다(Claude Code 판단 한 겹을 남긴다).
+            return Verdict("allow", group, f"허용 규칙 일치(폴더 밖 읽기): {matched}")
         if matched is not None:
             return Verdict("allow", group, f"허용 규칙 일치: {matched}", explicit=True)
 

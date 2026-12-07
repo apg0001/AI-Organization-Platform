@@ -83,7 +83,8 @@ export const MODE_LABELS: Record<PermissionMode, string> = {
   auto: "auto — Claude가 판단",
 };
 
-export const AUTO_DESCRIPTION = "안전한 작업은 Claude가 판단 · 작업 폴더 밖은 항상 승인";
+/** auto 모드 설명(#133): 폴더 밖이라도 시크릿이 아닌 읽기는 묻지 않고, 시크릿과 폴더 밖 쓰기·삭제·실행은 승인. */
+export const AUTO_DESCRIPTION = "Claude가 판단 · 폴더 밖은 읽기만 허용(시크릿 제외) · 폴더 밖 쓰기·실행은 승인";
 
 /** 모드의 자율 정도. 숫자가 커지면 '상향'(확대)이다. */
 const MODE_RANK: Record<PermissionMode, number> = { plan: 0, default: 1, acceptEdits: 2, auto: 3 };
@@ -156,7 +157,7 @@ export function escalations(before: AgentPermissions, after: AgentPermissions): 
   if (MODE_RANK[after.permission_mode] > MODE_RANK[before.permission_mode]) {
     out.push(
       after.permission_mode === "auto"
-        ? `모드 ${before.permission_mode} → auto: 삭제·위임을 포함해 묶음별 승인이 적용되지 않고 Claude가 판단합니다(작업 폴더 밖 경로는 계속 승인)`
+        ? `모드 ${before.permission_mode} → auto: 삭제·위임을 포함해 묶음별 승인이 적용되지 않고 Claude가 판단합니다. 작업 폴더 밖 파일(시크릿 제외)도 묻지 않고 읽을 수 있습니다(폴더 밖 쓰기·삭제·실행과 시크릿은 계속 승인)`
         : `모드 ${before.permission_mode} → ${after.permission_mode}`,
     );
   }

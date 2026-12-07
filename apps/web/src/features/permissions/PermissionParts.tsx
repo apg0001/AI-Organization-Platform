@@ -5,6 +5,7 @@ import { Ban, Bot, Check, ClipboardList, Hand } from "lucide-react";
 import { Select } from "@/components/ui/form";
 import type { AgentPermissions, ApprovalGroup, PermissionMode } from "@/lib/api";
 import {
+  AUTO_DESCRIPTION,
   BADGE_LABELS,
   type BadgeId,
   CELL_LABELS,
@@ -104,7 +105,7 @@ export function ModeSelect({
 }
 
 const BADGE_META: Record<BadgeId, { icon: typeof Check; className: string; title: string }> = {
-  auto: { icon: Bot, className: "text-primary-text", title: "auto 모드: 안전한 작업은 Claude가 판단, 작업 폴더 밖은 항상 승인" },
+  auto: { icon: Bot, className: "text-primary-text", title: `auto 모드: ${AUTO_DESCRIPTION}` },
   plan: { icon: ClipboardList, className: "text-muted", title: "plan 모드: 계획만 세우고 실행하지 않습니다" },
   approval: { icon: Hand, className: "text-warning", title: "일부 작업은 실행 전에 내 승인을 받습니다" },
   "no-shell": { icon: Ban, className: "text-faint", title: "셸 명령을 실행할 수 없습니다" },
