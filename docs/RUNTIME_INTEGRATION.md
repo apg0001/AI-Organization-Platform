@@ -67,13 +67,16 @@
 
 ## 5. 권한과 승인
 
-1. 모든 도구 호출은 먼저 **PreToolUse 훅**에서 `policy.decide`로 판정된다(출처 `hook`): 꺼진 묶음 → 거부, 허용 범위 밖 경로 →
-   파일 도구는 거부(Glob `pattern`·Grep `glob` 포함)·셸은 사용자 승인, 허용 리스트 일치 → 허용, (auto가 아니면) `require_approval` 묶음 → 사용자 승인 대기, 그 외 → 통과.
+1. 모든 도구 호출은 먼저 **PreToolUse 훅**에서 `policy.decide`로 판정된다(출처 `hook`): 꺼진 묶음 → 거부, 경로를 확정할 수 없는 셸 명령 → 사용자 승인,
+   폴더 밖 시크릿 → 파일 도구 거부·셸 승인, 허용 범위 밖 경로 → 파일 도구는 거부(Glob `pattern`·Grep `glob` 포함)·셸은 사용자 승인
+   (auto 모드만 예외: 시크릿이 아닌 폴더 밖 파일 읽기는 명시적 허용, 읽기 전용 셸 명령은 단순 통과 — #133. 시크릿은 기본 차단 방식으로
+   점으로 시작하는 경로 조각·`/proc`·`/sys`·`/dev`·키·토큰 이름 등을 막는다, [SECURITY.md](SECURITY.md) §2.1), 허용 리스트 일치 → 허용
+   (단 auto의 폴더 밖 읽기 셸 명령은 규칙에 맞아도 단순 통과), (auto가 아니면) `require_approval` 묶음 → 사용자 승인 대기, 그 외 → 통과.
    판단 순서와 허용 리스트는 [SECURITY.md](SECURITY.md) §3.
 2. 훅은 거부하거나 통과시킬 뿐 `allow`를 반환하지 않는다(Claude Code 확인을 건너뛰어 권한을 넓히지 않음).
 3. 그 뒤 Claude Code가 자체 규칙으로 확인을 요청하면 `can_use_tool`이 불린다.
    - default·acceptEdits·plan: 훅을 통과한 호출이면 다시 묻지 않고 허용한다.
-   - auto: 훅에서 **명시적으로 허용된** 호출(사용자 승인·허용 규칙 일치, `PermissionDecision.explicit`)만 그렇게 허용한다.
+   - auto: 훅에서 **명시적으로 허용된** 호출(사용자 승인·허용 규칙 일치·폴더 밖 파일 읽기, `PermissionDecision.explicit`)만 그렇게 허용한다.
      정책이 단순 통과시킨 호출이면 출처 `runtime`으로 정책에 다시 물어 사용자 승인 요청을 만든다.
 
 권한 콜백은 `(도구, 입력, 출처)`를 받는다. 출처(`PermissionSource`)는 `hook`(PreToolUse) 또는 `runtime`(`can_use_tool`)이고,
