@@ -34,6 +34,7 @@
 
 실제 Claude Code로 확인하지 않은 것: PreToolUse 훅이 auto 분류기보다 먼저 불리는지, 분류기가 막을 때 `can_use_tool`로 되묻는지,
 auto 모드를 지원하는 CLI 버전. 확인 전에는 Tested로 올리지 않는다([SECURITY.md](SECURITY.md) §3.5).
+2026-12-07(#133): auto 모드에서 시크릿이 아닌 작업 폴더 밖 읽기를 허용(파일 읽기 도구·읽기 전용 셸 명령, [SECURITY.md](SECURITY.md) §2.1). 실제 Claude Code로 미검증.
 알려진 제한: auto에서는 삭제·위임 묶음에도 묶음별 승인이 적용되지 않는다(사양), 권한 저장에 버전 필드가 없다(오래된 값 전체를 PATCH하면 방금 추가된 규칙이 덮어써질 수 있음).
 
 ## 자기 개발(dogfooding)

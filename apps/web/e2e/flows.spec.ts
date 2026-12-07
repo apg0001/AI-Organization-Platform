@@ -333,7 +333,7 @@ test("권한 프리셋 '안전' 적용 후 에이전트 편집 창 값 일치", 
     await expect(page.getByRole("checkbox", { name, exact: true })).toBeChecked();
   }
   await expect(page.getByLabel("Claude Code 권한 모드")).toHaveValue("default");
-  await expect(page.getByLabel("Claude Code 권한 모드").getByRole("option", { name: /^auto — 안전한 작업은 Claude가 판단/ })).toBeAttached();
+  await expect(page.getByLabel("Claude Code 권한 모드").getByRole("option", { name: /^auto — Claude가 판단 · 폴더 밖은 읽기만 허용/ })).toBeAttached();
   expect(consoleErrors, errorReport()).toEqual([]);
 });
 
