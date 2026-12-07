@@ -474,7 +474,7 @@ function AllowRules({ rules, error, onChange }: { rules: string[]; error?: strin
         </p>
         <p>
           셸 전체(<code className="font-mono">Bash</code>, <code className="font-mono">Bash(*)</code>), rm·sudo·git push, 셸 연산자, bash·sh·env로 시작하는 규칙은 저장되지
-          않습니다. 꺼 둔 도구와 작업 폴더 밖 경로는 규칙으로도 열리지 않습니다.
+          않습니다. 꺼 둔 도구는 규칙으로도 열리지 않고, 작업 폴더 밖 요청으로는 허용 규칙을 만들지 않습니다.
         </p>
       </div>
     </div>

@@ -203,6 +203,8 @@ describe("확대 판정", () => {
   it("default → auto: 승인 필요였던 묶음이 Claude 판단이 되는 것을 사유에 넣는다", () => {
     const reasons = escalations(base, with_({ permission_mode: "auto" }));
     expect(reasons[0]).toContain("삭제·위임을 포함해 묶음별 승인이 적용되지 않고");
+    // #133: auto는 작업 폴더 밖 읽기(시크릿 제외)도 묻지 않으므로 확인 창에 알린다.
+    expect(reasons[0]).toContain("작업 폴더 밖 파일(시크릿 제외)도 묻지 않고 읽을 수 있습니다");
     expect(reasons).toContain("파일 수정: 승인 필요 → Claude 판단(승인 없이 실행될 수 있음)");
     expect(reasons).toContain("MCP: 승인 필요 → Claude 판단(승인 없이 실행될 수 있음)");
     // 금지·허용 칸은 auto에서도 그대로라 사유에 없다.
