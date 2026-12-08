@@ -1,0 +1,12 @@
+# 매일 04:00(최대 15분 무작위 지연)에 새 릴리스를 확인한다(#140).
+# Persistent=true: 꺼져 있어 놓친 실행은 켜진 뒤 한 번 돈다.
+[Unit]
+Description=Daily AI Organization server update check
+
+[Timer]
+OnCalendar=*-*-* 04:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -24,7 +24,29 @@ AI_ORG_WEB_DIST=apps/web/dist apps/server/.venv/bin/ai-org-server   # http://127
 
 ## 데이터
 
-`~/.ai-org/`(ai-org.db, uploads/, workspaces/, designer/). 백업은 서버를 멈춘 뒤 폴더를 복사한다.
+`~/.ai-org/`(ai-org.db, uploads/, workspaces/, designer/, runtime/activity.json, update/). 백업은 서버를 멈춘 뒤 폴더를 복사한다.
+
+## 자동 업데이트(서버 설치·라즈베리 파이, #140)
+
+systemd 사용자 유닛(`ai-org.service`)으로 풀어 둔 AppImage 서버를 돌리는 헤드리스 설치에서, 새 릴리스를 매일 확인해 자동으로 올린다.
+스크립트: `scripts/pi-auto-update/`(설명은 그 폴더 README). 데스크톱 앱의 자동 업데이트는 별도다(#141 예정, 미구현).
+
+- **설치**: `scripts/pi-auto-update/install.sh` — 스크립트를 `~/.local/share/ai-org/`에, 유닛을 `~/.config/systemd/user/ai-org-auto-update.{service,timer}`에 복사하고
+  타이머를 켠다. 이미 있는 파일이 다르면 `.bak-<시각>`으로 남긴다. 필요 명령: curl·python3·flock·systemctl·sha256sum.
+- **끄기**: `~/.ai-org/update/disabled` 파일을 만든다(결과 `disabled`, 다시 켜려면 그 파일을 지운다).
+- **제거**: `systemctl --user disable --now ai-org-auto-update.timer` 뒤 세 파일을 직접 지우고 `systemctl --user daemon-reload`.
+- **언제**: 매일 04:00(최대 15분 무작위 지연). 꺼져 있어 놓친 실행은 켜진 뒤 한 번 돈다. 바로 한 번: `systemctl --user start ai-org-auto-update.service`,
+  미리 보기: `~/.local/share/ai-org/ai-org-auto-update.sh --dry-run`.
+- **바쁘면 미룬다**(`deferred_busy`): 서버가 쓰는 바쁨 신호(`runtime/activity.json`)에 실행 중인 실행·승인 대기가 있으면 미룬다. 서버가 켜져 있는데
+  신호 파일이 없거나 5분 넘게 오래됐거나 그 pid가 없으면 판단 근거가 없어 미룬다. 서버가 꺼져 있으면 진행한다.
+  예외: 신호 파일을 쓰지 않는 옛 서버(0.9.0 이하)에서 처음 넘어갈 때만 `AI_ORG_UPDATE_ALLOW_NO_ACTIVITY=1`(파일이 아예 없을 때만 진행).
+- **단계**: 최신 릴리스 조회(공개 GitHub API) → 바쁨 확인 → AppImage 내려받기·크기·sha256 확인 → 풀기 → 임시 포트(8771) 스모크(헬스·버전)
+  → DB 온라인 백업(`ai-org.db.bak-<이전 버전>`, integrity_check) → 유닛 백업·`ExecStart` 교체 → **재시작 직전 바쁨 재확인**(바쁘면 유닛을 되돌리고 미룸)
+  → 재시작 → 헬스 확인(최대 90초) → 실패 시 서버를 멈추고 DB를 백업으로 되돌리고(실패한 DB는 `.failed-<버전>-<시각>`으로 보관) 이전 유닛으로 복구(`failed_rolled_back`).
+- **사전 릴리스 포함**이 기본(`AI_ORG_UPDATE_PRERELEASE=1`): 지금까지의 릴리스가 모두 사전 릴리스라 빼면 업데이트가 돌지 않는다. 정식 릴리스를 내기 시작하면 0을 권장.
+- **상태 확인**: 웹 '화면 설정 → 시스템 정보'(마지막 확인 시각·현재·최신 버전·결과·로그 파일 이름), API `GET /api/v1/system/update`,
+  서버 컴퓨터에서 `~/.ai-org/update/status.json`·`~/.ai-org/update/update.log`(1MB를 넘으면 `update.log.1`로 하나만 보관).
+- 오래된 설치본(`~/Applications/ai-organization-<버전>`)·AppImage·DB 백업·유닛 백업은 **자동으로 지우지 않는다**(사람이 정리).
 스키마 변경 시 마이그레이션 정책은 DATABASE.md.
 
 ## 데스크톱 앱

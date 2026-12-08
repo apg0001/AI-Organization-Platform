@@ -39,6 +39,7 @@
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | GET | `/system/health` | `{"status":"ok"}` |
+| GET | `/system/update` | 서버 자동 업데이트의 마지막 결과(#140, 읽기만) → `{version, auto_update}`. `auto_update`는 `null`(기록 없음) 또는 `{checked_at, current_version, latest_version, result, message, updated_at, log_file}`. result: `up_to_date`·`updated`·`deferred_busy`·`failed_rolled_back`·`failed`·`disabled`(그 밖의 값은 `null`). `log_file`은 파일 이름만(경로 없음). 문자열은 500자까지 |
 | GET | `/system/info` | 버전, 데이터 폴더, 런타임 감지(`claude --version`) |
 | GET | `/workspace` | 대시보드 묶음: 조직 요약, 프로젝트, 실행 중 에이전트, 최근 작업, 승인 대기, 활동 20건 |
 | GET | `/capabilities` | 탐색한 Skills·MCP·Plugins(비밀 값 제외) |

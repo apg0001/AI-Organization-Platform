@@ -1,6 +1,8 @@
 # 데이터베이스
 
 SQLite 파일 `~/.ai-org/ai-org.db`(WAL, `PRAGMA foreign_keys=ON`). ORM 정의: `apps/server/src/ai_org/models.py`.
+DB 밖 데이터 폴더 파일(#140, `services/update_signal.py`): `runtime/activity.json`(서버가 쓰는 바쁨 신호 `{pid, version, running_runs, pending_approvals, updated_at}` —
+실행 시작·종료, 승인 생성·결정 때와 30초마다 원자적으로, 권한 600)과 `update/status.json`(자동 업데이트 스크립트가 쓰고 서버는 읽기만, 64KB 초과·깨진 JSON은 없는 것으로 봄).
 ID는 uuid4 hex(32자). 시각은 UTC로 저장하고 API는 `Z` 오프셋으로 낸다(`UTCDateTime`).
 
 ## 엔티티 관계

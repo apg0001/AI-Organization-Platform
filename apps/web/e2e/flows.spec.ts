@@ -901,6 +901,14 @@ test("테마 바꾸기와 시작 가이드", async ({ page }) => {
   await page.getByRole("menuitemradio", { name: "고대비" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "contrast");
 
+  // 시스템 정보(#140): E2E에는 자동 업데이트 기록이 없으므로 '설정되지 않음' 안내가 보인다.
+  await page.getByRole("button", { name: "화면 설정" }).click();
+  await page.getByRole("menuitem", { name: "시스템 정보" }).click();
+  const system = page.getByRole("dialog", { name: "시스템 정보" });
+  await expect(system.getByText("자동 업데이트가 설정되지 않았습니다", { exact: false })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(system).toHaveCount(0);
+
   await guide.getByRole("button", { name: "시작 가이드 숨기기" }).click();
   await expect(guide).toBeHidden();
   await page.getByRole("button", { name: "화면 설정" }).click();

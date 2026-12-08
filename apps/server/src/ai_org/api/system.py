@@ -22,6 +22,7 @@ from ai_org.schemas import (
     TaskOut,
     WorkspaceOverview,
 )
+from ai_org.services import update_signal
 from ai_org.services.capabilities import discover_all
 
 router = APIRouter(prefix="/api/v1", tags=["system"])
@@ -49,6 +50,12 @@ def system_info(settings: AppSettings) -> SystemInfo:
         data_dir=str(settings.home),
         runtimes=[_runtime(settings).detect()],
     )
+
+
+@router.get("/system/update")
+def update_status(settings: AppSettings) -> dict[str, Any]:
+    """외부 자동 업데이트 스크립트가 남긴 마지막 결과(#140). 없으면 auto_update: null. 읽기만 한다."""
+    return {"version": __version__, "auto_update": update_signal.read_update_status(settings.home)}
 
 
 @router.get("/workspace", response_model=WorkspaceOverview)

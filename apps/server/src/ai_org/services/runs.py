@@ -321,6 +321,15 @@ class RunManager:
         self.pending: dict[str, asyncio.Future[PermissionDecision]] = {}
         self.pending_requests: dict[str, PendingRequest] = {}
         self.limit = asyncio.Semaphore(settings.max_concurrent_runs)
+        # 실행·대기 승인 수가 바뀔 때 부르는 함수(자동 업데이트의 바쁨 신호, #140). main이 연결한다.
+        self.on_activity: Callable[[int, int], None] | None = None
+
+    def activity_changed(self) -> None:
+        if self.on_activity is not None:
+            try:
+                self.on_activity(len(self.runs), len(self.pending))
+            except Exception:  # 신호 실패가 실행을 막지 않게
+                log.exception("바쁨 신호 갱신 실패")
         # 종료 중에는 대기 메시지를 새로 실행하지 않는다.
         self.closing = False
 
@@ -514,6 +523,7 @@ class RunManager:
             message_id=msg.id, conversation_id=conv.id, agent_id=route.agent.id, task_id=task_id, chain=chain
         )
         self.runs[msg.id] = run
+        self.activity_changed()
         request = self._build_request(db, conv, route, prompt, attachments, run)
         run.task = asyncio.create_task(self._execute(run, request, route.agent.runtime))
         self.bus.publish(
@@ -1097,6 +1107,7 @@ class RunManager:
                 self._subagent_finished(run, tool_use_id, "done" if final_status == "done" else "cancelled")
             self._finish(run, session_row_id, final_status, error, content, activity, result)
             self.runs.pop(run.message_id, None)
+            self.activity_changed()
             try:
                 self.deliver_queued(run.conversation_id, run.agent_id)
             except Exception:  # 대기 전달 실패가 끝난 실행의 정리를 막지 않게
@@ -1286,6 +1297,7 @@ class RunManager:
             run.agent_id, tool, tool_input, always_rule, always_reason
         )
         run.approvals.add(approval_id)
+        self.activity_changed()
         self._set_agent_status(run.agent_id, "waiting", tool)
         self.bus.publish(
             "approval.requested",
@@ -1316,6 +1328,7 @@ class RunManager:
             run.approvals.discard(approval_id)
             self.pending.pop(approval_id, None)
             self.pending_requests.pop(approval_id, None)
+            self.activity_changed()
         self._set_agent_status(run.agent_id, "working" if decision.allow else "thinking")
         return decision
 
