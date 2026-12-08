@@ -31,6 +31,7 @@ from ai_org.runtime.base import AgentRuntime
 from ai_org.runtime.claude_code import ClaudeCodeRuntime
 from ai_org.security import AuthMiddleware, LocalOnlyMiddleware
 from ai_org.services import attachments as att
+from ai_org.services import update_signal
 from ai_org.services.auth import LoginThrottle
 from ai_org.services.bus import EventBus
 from ai_org.services.notify import Notifier
@@ -74,7 +75,20 @@ def create_app(
         poller = (
             asyncio.create_task(usage.poll(app, settings.usage_poll_s)) if settings.usage_poll_s > 0 else None
         )
+        # 자동 업데이트 스크립트용 바쁨 신호(#140): 바뀔 때마다 + 30초마다. 종료 때는 지우지 않는다.
+        runs.on_activity = lambda running, pending: update_signal.write_activity(
+            settings.home, running, pending
+        )
+        runs.activity_changed()
+
+        async def heartbeat() -> None:
+            while True:
+                await asyncio.sleep(update_signal.HEARTBEAT_S)
+                runs.activity_changed()
+
+        heartbeat_task = asyncio.create_task(heartbeat())
         yield
+        heartbeat_task.cancel()
         if poller is not None:
             poller.cancel()
         notifier_task.cancel()
