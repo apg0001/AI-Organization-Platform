@@ -1,0 +1,14 @@
+# AI Organization 서버 자동 업데이트 1회 실행(#140). ai-org-auto-update.timer가 부른다.
+# 이 유닛은 ai-org.service와 별개라, 업데이트 중 ai-org.service를 재시작해도 끊기지 않는다.
+[Unit]
+Description=AI Organization server auto update (check and install new release)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/share/ai-org/ai-org-auto-update.sh
+# 내려받기·풀기·스모크·재시작 대기를 합쳐도 충분한 시간
+TimeoutStartSec=30min
+Nice=10
