@@ -74,6 +74,7 @@ import { dockItems, showDock } from "./dockState";
 import { subagentSummary, useActiveRuns } from "@/features/office/subagents";
 
 import { alwaysButtonState } from "./approvalActions";
+import { isMissing } from "@/lib/missingOrg";
 import { SCROLL_BOTTOM_KEYS, isAtBottom, isScrollBottomKey } from "@/lib/shortcuts";
 
 import { ChatTabs } from "./ChatTabs";
@@ -193,6 +194,13 @@ export function CommandCenter() {
     navigate(result.active ? `/command/${result.active}` : "/command", { replace: !result.active, flushSync: true });
   };
   // 대화 설정(#121): 보관·삭제로 목록에서 빠진 대화의 탭은 닫는다(열려 있던 탭이면 이웃 탭으로).
+  // 열린 대화가 다른 창·API로 지워져 조회가 404면 그 탭을 닫고 목록을 다시 받는다(지운 대화를 거듭 조회하지 않게, #125).
+  useEffect(() => {
+    if (!conversationId || !isMissing(openConv.error)) return;
+    queryClient.removeQueries({ queryKey: ["conversation", conversationId] });
+    void queryClient.invalidateQueries({ queryKey: ["conversations", orgId] });
+    close(conversationId);
+  }, [openConv.error, conversationId]); // eslint-disable-line react-hooks/exhaustive-deps
   const convActions = useConversationActions(orgId, (id) => {
     if (tabs.includes(id) || id === conversationId) close(id);
   });
@@ -666,11 +674,14 @@ function ChatPane({
 
   // '맨 아래로'(#122): 맨 아래에서 벗어나면 보이고, 누르면(또는 Alt+↓) 맨 아래로 가서 다시 새 메시지를 따라간다.
   const [atBottom, setAtBottom] = useState(true);
+  /** 마지막으로 자동 스크롤한 위치(사용자가 그보다 위로 올렸는지 보는 데 쓴다, #139). */
+  const lastAutoTop = useRef<number | null>(null);
   const scrollToBottom = () => {
     const el = scrollRef.current;
     if (!el) return;
     stick.current = true;
     setAtBottom(true);
+    lastAutoTop.current = null; // 부드럽게 내려가는 도중의 새 조각을 '사용자가 올림'으로 보지 않게
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     el.scrollTo({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });
   };
@@ -750,9 +761,19 @@ function ChatPane({
     onFocused?.();
   }, [loaded, focusComposer]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 새 내용(스트리밍 조각·새 메시지)이 오면 맨 아래에 붙어 있을 때만 따라 내려간다.
+  // 사용자가 위로 올린 직후 아직 scroll 이벤트가 처리되기 전에 새 조각이 오면, 예전에는 맨 아래로 다시 끌어내렸다(#139).
+  // 그래서 마지막으로 자동 스크롤한 위치보다 위에 있으면 사용자가 올린 것으로 보고 따라가지 않는다.
   useEffect(() => {
     const el = scrollRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (!el || !stick.current) return;
+    if (lastAutoTop.current !== null && el.scrollTop + 2 < lastAutoTop.current) {
+      stick.current = false;
+      setAtBottom(false);
+      return;
+    }
+    el.scrollTop = el.scrollHeight;
+    lastAutoTop.current = el.scrollTop;
   }, [conv.data?.messages.length, liveText, liveActivity]);
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["conversation", conversationId] });
