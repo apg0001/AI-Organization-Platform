@@ -672,18 +672,32 @@ function ChatPane({
 
   useEffect(() => setUnseen([]), [conversationId]);
 
-  // '맨 아래로'(#122): 맨 아래에서 벗어나면 보이고, 누르면(또는 Alt+↓) 맨 아래로 가서 다시 새 메시지를 따라간다.
+  // '맨 아래로'(#122, #139): 두 가지를 나눠 다룬다.
+  // - atBottom(버튼 표시): 실제 스크롤 위치 하나로만 정한다. scroll·scrollend·크기 변화(ResizeObserver)·자동 스크롤 뒤마다 다시 잰다.
+  // - stick(새 내용 따라가기): 사용자의 뜻. 위로 굴리거나 맨 아래가 아닌 곳으로 스크롤하면 끄고, 맨 아래에 오거나 '맨 아래로'를 누르면 켠다.
+  //   자동(부드러운) 스크롤 도중의 scroll 이벤트는 사용자의 뜻으로 보지 않는다(autoScrolling).
   const [atBottom, setAtBottom] = useState(true);
-  /** 마지막으로 자동 스크롤한 위치(사용자가 그보다 위로 올렸는지 보는 데 쓴다, #139). */
-  const lastAutoTop = useRef<number | null>(null);
+  const autoScrolling = useRef(false);
+  const measure = () => {
+    const el = scrollRef.current;
+    if (!el) return true;
+    const bottom = isAtBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
+    setAtBottom(bottom);
+    return bottom;
+  };
   const scrollToBottom = () => {
     const el = scrollRef.current;
     if (!el) return;
     stick.current = true;
-    setAtBottom(true);
-    lastAutoTop.current = null; // 부드럽게 내려가는 도중의 새 조각을 '사용자가 올림'으로 보지 않게
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    autoScrolling.current = !reduce;
     el.scrollTo({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });
+    // scrollend가 없거나 오지 않는 브라우저를 위해 잠시 뒤 한 번 더 잰다.
+    window.setTimeout(() => {
+      autoScrolling.current = false;
+      measure();
+    }, 1200);
+    if (reduce) measure();
   };
   const scrollKey = useRef(scrollToBottom);
   scrollKey.current = scrollToBottom;
@@ -761,20 +775,36 @@ function ChatPane({
     onFocused?.();
   }, [loaded, focusComposer]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 새 내용(스트리밍 조각·새 메시지)이 오면 맨 아래에 붙어 있을 때만 따라 내려간다.
-  // 사용자가 위로 올린 직후 아직 scroll 이벤트가 처리되기 전에 새 조각이 오면, 예전에는 맨 아래로 다시 끌어내렸다(#139).
-  // 그래서 마지막으로 자동 스크롤한 위치보다 위에 있으면 사용자가 올린 것으로 보고 따라가지 않는다.
+  // 새 내용(스트리밍 조각·새 메시지)이 오면 따라가기가 켜져 있을 때만 맨 아래로 내려가고, 버튼 표시는 실제 위치로 다시 잰다.
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el || !stick.current) return;
-    if (lastAutoTop.current !== null && el.scrollTop + 2 < lastAutoTop.current) {
-      stick.current = false;
-      setAtBottom(false);
-      return;
-    }
-    el.scrollTop = el.scrollHeight;
-    lastAutoTop.current = el.scrollTop;
-  }, [conv.data?.messages.length, liveText, liveActivity]);
+    if (!el) return;
+    if (stick.current && !autoScrolling.current) el.scrollTop = el.scrollHeight;
+    measure();
+  }, [conv.data?.messages.length, liveText, liveActivity]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 내용·창 크기가 바뀌면(코드 강조·도크·배너가 생기고 사라짐) 따라가기를 유지하고 다시 잰다. scrollend(지원 브라우저)에도 다시 잰다.
+  const loadedForScroll = Boolean(conv.data);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const settle = () => {
+      if (stick.current && !autoScrolling.current) el.scrollTop = el.scrollHeight;
+      measure();
+    };
+    const onEnd = () => {
+      autoScrolling.current = false;
+      measure();
+    };
+    el.addEventListener("scrollend", onEnd);
+    if (typeof ResizeObserver === "undefined") return () => el.removeEventListener("scrollend", onEnd);
+    const observer = new ResizeObserver(settle);
+    observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    return () => {
+      observer.disconnect();
+      el.removeEventListener("scrollend", onEnd);
+    };
+  }, [loadedForScroll, conversationId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["conversation", conversationId] });
   const send = async (p: SendPayload) => {
@@ -866,9 +896,22 @@ function ChatPane({
         ref={scrollRef}
         onScroll={(e) => {
           const el = e.currentTarget;
-          stick.current = isAtBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
-          if (stick.current !== atBottom) setAtBottom(stick.current);
+          const bottom = isAtBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
+          if (bottom !== atBottom) setAtBottom(bottom);
+          if (bottom) {
+            stick.current = true;
+            autoScrolling.current = false;
+          } else if (!autoScrolling.current) {
+            stick.current = false; // 맨 아래가 아닌 곳으로 사용자가 스크롤함
+          }
           rememberScroll(conversationId, { top: el.scrollTop, stick: stick.current });
+        }}
+        onWheel={(e) => {
+          // 위로 굴리면 scroll 이벤트를 기다리지 않고 바로 따라가기를 끈다(그 사이 온 새 조각이 다시 끌어내리지 않게).
+          if (e.deltaY < 0) {
+            stick.current = false;
+            autoScrolling.current = false;
+          }
         }}
         className="min-h-0 flex-1 overflow-y-auto"
         aria-live="polite"
