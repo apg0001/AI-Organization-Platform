@@ -678,6 +678,13 @@ function ChatPane({
   //   자동(부드러운) 스크롤 도중의 scroll 이벤트는 사용자의 뜻으로 보지 않는다(autoScrolling).
   const [atBottom, setAtBottom] = useState(true);
   const autoScrolling = useRef(false);
+  /** 앱이 마지막으로 맨 아래로 옮긴 scrollTop. 이보다 위로 움직였을 때만 '사용자가 올림'으로 본다(#139). */
+  const autoTop = useRef<number | null>(null);
+  /** 따라가기가 켜져 있으면 맨 아래로 옮기고 그 자리를 기억한다. */
+  const follow = (el: HTMLElement) => {
+    el.scrollTop = el.scrollHeight;
+    autoTop.current = el.scrollTop;
+  };
   const measure = () => {
     const el = scrollRef.current;
     if (!el) return true;
@@ -779,7 +786,7 @@ function ChatPane({
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    if (stick.current && !autoScrolling.current) el.scrollTop = el.scrollHeight;
+    if (stick.current && !autoScrolling.current) follow(el);
     measure();
   }, [conv.data?.messages.length, liveText, liveActivity]); // eslint-disable-line react-hooks/exhaustive-deps
   // 내용·창 크기가 바뀌면(코드 강조·도크·배너가 생기고 사라짐) 따라가기를 유지하고 다시 잰다. scrollend(지원 브라우저)에도 다시 잰다.
@@ -788,7 +795,7 @@ function ChatPane({
     const el = scrollRef.current;
     if (!el) return;
     const settle = () => {
-      if (stick.current && !autoScrolling.current) el.scrollTop = el.scrollHeight;
+      if (stick.current && !autoScrolling.current) follow(el);
       measure();
     };
     const onEnd = () => {
@@ -901,8 +908,17 @@ function ChatPane({
           if (bottom) {
             stick.current = true;
             autoScrolling.current = false;
+            autoTop.current = el.scrollTop;
           } else if (!autoScrolling.current) {
-            stick.current = false; // 맨 아래가 아닌 곳으로 사용자가 스크롤함
+            // 맨 아래가 아니어도, 앱이 맨 아래로 옮긴 자리에서 위로 움직이지 않았으면 사용자가 올린 것이 아니다.
+            // (앱이 scrollTop을 바꾼 뒤 scroll 이벤트가 오기 전에 새 내용이 더 자라면 '맨 아래 아님'이 된다 — CI에서 이 때문에
+            //  따라가기가 꺼져 마지막 응답을 놓쳤다, #139.) 그때는 계속 따라간다.
+            const movedUp = autoTop.current === null || el.scrollTop < autoTop.current - 1;
+            if (movedUp) stick.current = false; // 사용자가 위로 스크롤함
+            else if (stick.current) {
+              el.scrollTop = el.scrollHeight;
+              autoTop.current = el.scrollTop;
+            }
           }
           rememberScroll(conversationId, { top: el.scrollTop, stick: stick.current });
         }}
