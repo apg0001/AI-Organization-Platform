@@ -718,6 +718,9 @@ test("채팅 '맨 아래로' 버튼·Alt+↓와 단축키 보기(#122)", async (
   const scroller = page.locator('section[aria-label="채팅"] > div[aria-live="polite"]');
   const toBottom = page.getByRole("button", { name: /^맨 아래로/ });
   const distance = () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  // 마지막 응답의 스트리밍이 끝나고(입력창이 '응답 중' 안내가 아님) 내용이 화면보다 길어질 때까지 기다린다(#139, 느린 러너).
+  await expect(input).toHaveAttribute("placeholder", /에게 메시지 보내기…$/);
+  await expect.poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(200);
   await expect(toBottom).toHaveCount(0); // 맨 아래면 숨김
 
   // 위로 스크롤하면 버튼이 보이고, 누르면 맨 아래로 가며 사라진다.
