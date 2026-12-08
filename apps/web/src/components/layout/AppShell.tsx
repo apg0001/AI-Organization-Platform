@@ -6,6 +6,7 @@ import {
   Building2,
   Check,
   CircleHelp,
+  Info,
   Palette,
   ChevronsUpDown,
   FolderGit2,
@@ -29,6 +30,7 @@ import { Dialog, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrig
 import { AccountDialog } from "@/features/auth/AccountDialog";
 import { useAuth } from "@/features/auth/AuthGate";
 import { markVisited, setGuideHidden } from "@/features/guide/guide";
+import { SystemInfoDialog } from "@/features/system/SystemInfoDialog";
 import { api } from "@/lib/api";
 import {
   disableBrowserNotifications,
@@ -256,6 +258,7 @@ function PreferencesMenu() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [systemOpen, setSystemOpen] = useState(false);
   const choose = (t: ThemeChoice) => {
     setTheme(t);
     if (user) {
@@ -291,7 +294,13 @@ function PreferencesMenu() {
         >
           <CircleHelp /> 시작 가이드 보기
         </MenuItem>
+        <MenuItem onSelect={() => setSystemOpen(true)}>
+          <Info /> 시스템 정보
+        </MenuItem>
       </MenuContent>
+      <Dialog open={systemOpen} onOpenChange={setSystemOpen}>
+        {systemOpen ? <SystemInfoDialog /> : null}
+      </Dialog>
     </Menu>
   );
 }
