@@ -44,11 +44,18 @@ export function useConversationActions(orgId: string | null, onRemoved: (id: str
     onSettled: (_data, _error, { id }) => refresh(id),
   });
   const remove = useMutation({
-    mutationFn: (id: string) => api<void>(`/conversations/${id}`, { method: "DELETE" }),
+    // 지우기 전에 그 대화에서 떠난다(#125): 열린 대화를 지우면 화면이 아직 그 대화를 그리는 동안
+    // 조회(새로고침·실행 중지 이벤트·캐시 제거 뒤 재조회)가 다시 나가 404가 났다.
+    // 먼저 탭을 닫아 이웃 탭으로 옮기고(flushSync로 바로 그림), 그 대화 조회를 취소한 뒤 삭제한다.
+    mutationFn: async (id: string) => {
+      onRemoved(id);
+      await queryClient.cancelQueries({ queryKey: ["conversation", id] });
+      await api<void>(`/conversations/${id}`, { method: "DELETE" });
+    },
     onSuccess: (_data, id) => {
       saveDraft(draftKey(orgId, id), ""); // 그 대화의 입력 초안도 지운다
+      // 이제 그 대화를 보는 화면이 없으므로 캐시를 지워도 다시 조회하지 않는다.
       queryClient.removeQueries({ queryKey: ["conversation", id] });
-      onRemoved(id);
       toast.success("대화를 삭제했습니다.");
     },
     onError: (e) => toast.error(`삭제하지 못했습니다. ${e.message}`),
